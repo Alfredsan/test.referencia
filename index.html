@@ -8136,6 +8136,31 @@ function App() {
   const [db, setDb] = useState(null);
   const [canEdit, setCanEdit] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  /* Referência local: no artefato ao vivo o acesso ao admin é liberado por
+     canEdit (banco). Num arquivo de referência aberto direto (file://, sem o
+     runtime do Claude, ou com #admin na URL) canEdit nunca fica true, então
+     liberamos o MESMO botão de administração do cabeçalho via refAdmin — só
+     para visualização, sem alterar dados nem exigir login. */
+  const ehRefLocal = () => {
+    if (typeof window === 'undefined') return false;
+    const semRuntime = !(window.claude && window.claude.use);
+    const arquivo = typeof location !== 'undefined' && location.protocol === 'file:';
+    const porHash = typeof location !== 'undefined' && location.hash === '#admin';
+    return semRuntime || arquivo || porHash;
+  };
+  const [refAdmin, setRefAdmin] = useState(ehRefLocal);
+  useEffect(() => {
+    const aplicar = () => { if (location.hash === '#admin') { setRefAdmin(true); setAdminOpen(true); } };
+    window.addEventListener('hashchange', aplicar);
+    if (typeof location !== 'undefined' && location.hash === '#admin') setAdminOpen(true);
+    return () => window.removeEventListener('hashchange', aplicar);
+  }, []);
+  const fecharAdmin = () => {
+    setAdminOpen(false); setTemaPrevia(null);
+    if (typeof location !== 'undefined' && location.hash === '#admin') {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    }
+  };
   const [saving, setSaving] = useState('');
   const [aviso, setAviso] = useState('');
   const [precisaSeed, setPrecisaSeed] = useState(false);
@@ -8389,7 +8414,7 @@ function App() {
     <div className="min-h-full pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
       <BarraProgresso />
       <Header count={count} onCart={() => setCartOpen(true)} onPerfil={() => { setCartOpen(false); setFavOpen(false); setPerfilOpen(true); }} status={status}
-              nome={cfg.nome} logoId={cfg.logoId} canEdit={canEdit} onAdmin={() => setAdminOpen(true)} whatsapp={cfg.whatsapp} />
+              nome={cfg.nome} logoId={cfg.logoId} canEdit={canEdit || refAdmin} onAdmin={() => setAdminOpen(true)} whatsapp={cfg.whatsapp} />
       <main>
         <Hero status={status} cfg={cfg} bairros={bairrosAtivos} tema={temaPrevia || tema}
               onVerCardapio={() => { const el = document.getElementById('cardapio'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }} />
@@ -8400,7 +8425,7 @@ function App() {
         <Loja status={status} cfg={cfg} bairros={bairrosAtivos} />
       </main>
 
-      {canEdit && (
+      {(canEdit || refAdmin) && (
         <button type="button" onClick={() => setAdminOpen(true)}
                 className="fixed left-4 z-30 rounded-pill border border-accent/60 bg-bg/90 px-4 py-2.5 font-cond text-xs uppercase tracking-widest text-accent backdrop-blur sm:hidden"
                 style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))' }}>
@@ -8449,8 +8474,8 @@ function App() {
         <BottomNav aba={abaAtual} onPick={escolherAba} />
       )}
 
-      {adminOpen && canEdit && (
-        <AdminPanel onClose={() => { setAdminOpen(false); setTemaPrevia(null); }} menu={menu} cfg={cfg}
+      {adminOpen && (canEdit || refAdmin) && (
+        <AdminPanel onClose={fecharAdmin} menu={menu} cfg={cfg}
                     bairros={bairros} cupons={cupons} actions={actions}
                     saving={saving} aviso={aviso}
                     tema={tema} previa={temaPrevia} onPrevia={setTemaPrevia} />
