@@ -130,3 +130,8 @@ Nenhuma entrega pode ser enviada para homologação sem cumprir 100% dos critér
 
 ### 7.6. Versionamento
 * O `AGENTS.md` entra no commit e permanece versionado.
+
+### 7.7. Contrato de Dados (fonte única)
+* `docs/contrato-dados.md` é mantido pelo **Claude Code** (repositório `alfredsiteloja`) e é a especificação oficial de tabelas, tipos, RLS, preço e checkout.
+* A equipe **não edita** esse arquivo. Dúvida ou divergência vai por relatório técnico ao Alfa, antes de codificar.
+* Em conflito com o código de `src/lib` do backend, vale o código, e o contrato é corrigido na origem.
