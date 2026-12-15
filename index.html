@@ -7320,10 +7320,8 @@ function FavoritosSheet({ menu, onOpen, onClose, onCardapio }) {
 
 /* ═══ FEEDBACK / SUGESTÕES / RECLAMAÇÕES ═══════════════════════════
    Cliente: botão no cabeçalho do Perfil abre um modal (sem sair da tela).
-   Gravação: coleção "feedbacks" do banco do cardápio, um documento por
-   mensagem: { categoria, texto, anonimo, autorId, autorNome, criadoEm, status }.
-   Anônimo = nome e id do autor não são gravados no documento.
-   Admin: aba "Feedbacks" (ver AdminPanel) lê a coleção em tempo real.     */
+   Envio: POST /api/feedback { categoria, texto, anonimo } -> Telegram da loja.
+   Sem login e sem gravação no banco do navegador.                          */
 const FB_CATEGORIAS = [
   { id: 'elogio', label: 'Elogio', cls: 'bg-ok/15 text-ok border-ok/40' },
   { id: 'sugestao', label: 'Sugestão', cls: 'bg-accent/15 text-accent border-accent/40' },
@@ -7349,9 +7347,7 @@ function FeedbackModal({ onClose, api, logoId, lojaNome }) {
   const [texto, setTexto] = useState('');
   const [anonimo, setAnonimo] = useState(false);
   const [estado, setEstado] = useState('form'); /* form | enviando | ok | erro */
-  const logado = !!api;
-  const nome = (api && api.me.name) || 'Cliente';
-  const pode = logado && texto.trim().length >= 3 && estado !== 'enviando';
+  const pode = texto.trim().length >= 3 && estado !== 'enviando';
 
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
@@ -7364,15 +7360,13 @@ function FeedbackModal({ onClose, api, logoId, lojaNome }) {
     if (!pode) return;
     setEstado('enviando');
     try {
-      const c = window.claude;
-      const db = c && c.use ? await c.use('db') : null;
-      if (!db) throw new Error('sem banco');
-      const doc = {
-        categoria, texto: texto.trim().slice(0, FB_MAX), anonimo,
-        criadoEm: Date.now(), status: 'pendente',
-        ...(anonimo ? {} : { autorId: api.me.id, autorNome: api.me.name || 'Cliente' }),
-      };
-      await db.collection('feedbacks').doc(uid('fb')).set(doc);
+      /* Envio direto ao endpoint que entrega no Telegram da loja (sem login, sem banco). */
+      const r = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ categoria, texto: texto.trim().slice(0, FB_MAX), anonimo }),
+      });
+      if (!r.ok) throw new Error('feedback ' + r.status);
       setEstado('ok');
     } catch (err) { setEstado('erro'); }
   };
@@ -7437,12 +7431,11 @@ function FeedbackModal({ onClose, api, logoId, lojaNome }) {
               <span className="min-w-0">
                 <span className="block font-display text-sm uppercase tracking-wider text-ink">Enviar como anônimo</span>
                 <span className="block text-xs text-muted">
-                  {anonimo ? 'Seu nome e identificação não serão enviados.' : logado ? `Será enviado como ${nome}.` : 'Entre na sua conta para enviar.'}
+                  {anonimo ? 'Sua mensagem será enviada sem identificação.' : 'Sua mensagem chega direto à equipe da loja.'}
                 </span>
               </span>
             </button>
 
-            {!logado && <p className="text-xs text-closed">Para enviar, entre na sua conta pelo Perfil (botão "Entrar com Google").</p>}
             {estado === 'erro' && <p role="alert" className="text-xs text-closed">Não deu para enviar agora. Tente de novo em instantes.</p>}
 
             <button type="submit" disabled={!pode}
