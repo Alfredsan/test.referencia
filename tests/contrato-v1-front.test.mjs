@@ -427,7 +427,6 @@ test('index.html liga os helpers às telas (sem duplicar a regra)', () => {
     'calcularTotais({ lines, modo, regiao, cupom, cfg })',
     'validarCupom(cupons, cupomInput, modo, cuponsUsados)',
     'normalizarMenu(snap.docs.map',
-    'normalizarMenu(MENU_PADRAO)',
     'bairros.filter(estaAtivo)',
     'cupons.filter(estaAtivo)',
     'cupons.find(estaAtivo)',

@@ -1,6 +1,7 @@
-# Preview no Netlify. Site estatico na raiz do repo; funcao de feedback
-# em netlify/functions/feedback.js, exposta em /api/feedback por redirect.
-# Segredos (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID) so no painel do Netlify.
+# Preview no Netlify. Site estatico na raiz do repo; funcoes de feedback e
+# config em netlify/functions, expostas em /api/feedback e /api/config por redirect.
+# Segredos (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, SUPABASE_URL, SUPABASE_ANON_KEY)
+# so no painel do Netlify.
 
 [build]
   publish = "."
@@ -9,5 +10,11 @@
 [[redirects]]
   from = "/api/feedback"
   to = "/.netlify/functions/feedback"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/config"
+  to = "/.netlify/functions/config"
   status = 200
   force = true

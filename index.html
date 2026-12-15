@@ -596,267 +596,35 @@ try { var t = localStorage.getItem('chefepaulista/tema'); if (t === 'claro' || t
 <div id="root"></div>
 
 <script>
-/* ═══ ESTADO INICIAL DO BANCO LOCAL ═══════════════════════════════════
-   Cópia fiel do banco do artefato em 01/12/2026: cardápio (menu/*),
-   loja, bairros, cupons e tema (config/*). As fotos apontam para os
-   arquivos da pasta public/fotos. Só vale na primeira visita — depois,
-   o que for editado no painel fica guardado no navegador.            */
-window.SEED_LOCAL = (function () {
-  var F = function (n) { return './public/fotos/' + n; };
-  var SF = function (id) { return F(id + '-sem-fundo.webp'); };
+/* ═══ LEITURA DO CARDÁPIO (Supabase, contrato de dados v1 §8) ══════════
+   O visitante só lê. A URL e a chave publishable vêm de /api/config
+   (função do Netlify); nunca ficam escritas neste arquivo. São 5 GETs:
+   loja, cardápio (embed), bairros, cupons e horários, todos com o header
+   apikey, filtro loja_id e ordem posicao. Se qualquer uma falhar, o App
+   mostra o estado de erro e nada é calculado com dados de exemplo.
 
-  /* Os 35 sabores salgados, na ordem do cardápio. s = semFundo. */
-  var SABORES = [
-    ['frango-catupiry', '01 · Frango c/ Catupiry', 'Frango e catupiry.', 1],
-    ['bauru', '02 · Bauru', 'Presunto, mussarela e tomate fatiado.', 1],
-    ['baiana', '03 · Baiana', 'Mussarela, calabresa moída, ovos, cebola e pimenta.', 1],
-    ['portuguesa-1', '04 · Portuguesa 1', 'Presunto, ervilha, ovos, cebola e mussarela.', 1],
-    ['baiacatu', '05 · Baiacatu', 'Calabresa moída, cebola e catupiry.', 1],
-    ['francheddar', '06 · Francheddar', 'Frango com cheddar.', 1],
-    ['calabresa', '07 · Calabresa', 'Mussarela, calabresa fatiada e cebola.', 1],
-    ['alho', '08 · Alho', 'Tomate fatiado, parmesão, alho no azeite e mussarela.', 1],
-    ['marguerita', '09 · Marguerita', 'Mussarela, tomate fatiado, manjericão e parmesão.', 1],
-    ['milho-1', '10 · Milho 1', 'Milho e mussarela.', 1],
-    ['milho-2', '11 · Milho 2', 'Milho, catupiry e tomate fatiado.', 0],
-    ['mussarela', '12 · Mussarela', 'Mussarela e tomate fatiado.', 1],
-    ['napolitano', '13 · Napolitano', 'Mussarela, tomate fatiado e queijo parmesão ralado.', 1],
-    ['branca-de-neve', '14 · Branca de Neve', 'Mussarela e catupiry.', 1],
-    ['bacon', '15 · Bacon', 'Bacon, mussarela ou catupiry.', 1],
-    ['frango-mussarela', '16 · Frango com Mussarela', 'Frango e mussarela.', 0],
-    ['atum', '17 · Atum', 'Mussarela, atum e cebola.', 0],
-    ['americana', '18 · Americana', 'Atum, palmito, milho e catupiry.', 1],
-    ['caipira', '20 · Caipira', 'Frango, milho, catupiry e bacon.', 1],
-    ['carijo', '21 · Carijó', 'Frango, milho, palmito, ervilha e catupiry.', 1],
-    ['cinco-queijos', '22 · Cinco Queijos', 'Mussarela, catupiry, provolone, cheddar e parmesão.', 1],
-    ['caletos', '23 · Caleto’s', 'Frango, milho, ovos, cebola, tomate fatiado, catupiry e bacon.', 1],
-    ['palmito', '24 · Palmito', 'Palmito e mussarela.', 1],
-    ['portuguesa-2', '25 · Portuguesa 2', 'Presunto, milho, palmito, ervilha, ovos, cebola, mussarela e bacon.', 1],
-    ['quatro-queijos', '26 · Quatro Queijos', 'Mussarela, provolone, catupiry e parmesão.', 1],
-    ['suprema', '27 · Suprema', 'Atum, palmito, cebola e mussarela.', 1],
-    ['toscana', '28 · Toscana', 'Mussarela, calabresa, bacon e parmesão.', 1],
-    ['vegetariana', '29 · Vegetariana', 'Palmito, ervilha, milho, cebola, tomate fatiado e mussarela.', 1],
-    ['maysa', '30 · Maysa', 'Mussarela, calabresa fatiada, bacon e alho frito.', 0],
-    ['frango-cream-cheese', '31 · Frango com Cream Cheese', 'Mussarela, frango desfiado e cream cheese.', 1],
-    ['a-moda-chefe-paulista', '32 · À Moda Chefe Paulista', 'Presunto, milho, palmito, ervilha, ovos, cebola, mussarela, bacon, calabresa e frango.', 1],
-    ['a-moda-do-fregues', '33 · À Moda do Freguês', 'Monte a sua: 4 ou 6 ingredientes à sua escolha. Escreva no campo Observação.', 0],
-    ['mista', '34 · Mista', 'Presunto, milho, palmito, ervilha, ovos, cebola, mussarela, bacon, calabresa moída e cheddar.', 0],
-    ['peperoni', '35 · Peperoni', 'Mussarela, peperoni e alho frito.', 0],
-    ['a-moda-da-patroa', '36 · À Moda da Patroa', 'Frango, mussarela, calabresa, bacon e alho frito.', 0],
-  ];
-  /* Foto de cada sabor em public/fotos. "À Moda do Freguês" só existe em "fotos antigas". */
-  var FOTO_SABOR = { 'a-moda-do-fregues': F('fotos antigas/a-moda-do-fregues.webp') };
+   No navegador (localStorage) fica só o que é do aparelho: data/*
+   (favoritos, perfil, histórico, cupons usados), config/tema e o
+   usuário local. Cardápio, loja, bairros e cupons nunca são lidos nem
+   gravados no localStorage. */
+(function (root) {
+  'use strict';
 
-  function opcao(s) {
-    var o = { description: s[2], id: s[0], imageId: FOTO_SABOR[s[0]] || SF(s[0]), price: 0, soldOut: false, title: s[1] };
-    if (s[3]) o.semFundo = true;
-    return o;
-  }
-  var porId = {};
-  SABORES.forEach(function (s) { porId[s[0]] = s; });
-  function sabores(ids) { return ids.map(function (id) { return opcao(porId[id]); }); }
-  var TODOS = SABORES.map(function (s) { return s[0]; });
-  function grupoSabores(id, titulo, ids) {
-    return { fractional: true, id: id, max: 2, min: 1, options: sabores(ids), priceModel: 'max', title: titulo };
-  }
-  function tamanhos(id, p) {
-    return { fractional: false, id: id, max: 1, min: 1, options: [
-      { description: '', id: 'broto', price: p[0], soldOut: false, title: 'Broto — 4 pedaços' },
-      { description: '', id: 'media', price: p[1], soldOut: false, title: 'Média — 6 pedaços' },
-      { description: '', id: 'grande', price: p[2], soldOut: false, title: 'Grande — 8 pedaços' },
-    ], priceModel: 'sum', title: 'Tamanho' };
-  }
-  /* Ingredientes adicionais por pizza (os mesmos da versão MAPA) + cobertura e ingrediente avulso. */
-  var INGREDIENTES_ADICIONAIS = [
-    { description: '', id: 'a1', price: 8, soldOut: false, title: 'Mussarela extra (100 g)' },
-    { description: '', id: 'a2', price: 5, soldOut: false, title: 'Calabresa extra (100 g)' },
-    { description: 'Requeijão cremoso Catupiry', id: 'a3', price: 9, soldOut: false, title: 'Catupiry em meia (100 g)' },
-    { description: '', id: 'a4', price: 18, soldOut: false, title: 'Catupiry na pizza toda (200 g)' },
-    { description: '', id: 'a5', price: 8, soldOut: false, title: 'Bacon em meia (100 g)' },
-    { description: '', id: 'a6', price: 16, soldOut: false, title: 'Bacon na pizza toda (200 g)' },
-    { description: 'A partir de R$ 7,00. Consulte os sabores.', id: 'cobertura', price: 7, soldOut: false, title: 'Cobertura extra' },
-    { description: 'A partir de R$ 6,00.', id: 'ingrediente', price: 6, soldOut: false, title: 'Adicional de ingredientes' },
-  ];
-  function turbinar(id) {
-    return { fractional: false, id: id, max: 4, min: 0, options: clonarLista(INGREDIENTES_ADICIONAIS),
-             priceModel: 'sum', title: 'Turbine a sua pizza' };
-  }
-  function molhos(id) {
-    return { fractional: false, id: id, max: 2, min: 0, priceModel: 'sum', title: 'Molhos', options: [
-      { description: '5 maionese + 5 catchup', id: 'm1', price: 2.5, soldOut: false, title: 'Kit extra de molhos' },
-    ] };
-  }
-  function clonarLista(l) { return JSON.parse(JSON.stringify(l)); }
-  function refri(id, titulo, qtd) {
-    return { fractional: false, id: id, max: qtd, min: qtd, options: [
-      { description: '', id: 'coca', imageId: F('coca-cola-1-5-sem-fundo.webp'), price: 0, soldOut: false, title: 'Coca-Cola 1,5 L' },
-      { description: '', id: 'guarana', imageId: F('guarana-antarctica-1-5-sem-fundo.webp'), price: 0, soldOut: false, title: 'Guaraná Antártica 1,5 L' },
-    ], priceModel: 'sum', title: titulo };
-  }
-  function bebida(id, titulo, preco, foto, art, desc) {
-    return { art: art || 'bottle', basePrice: preco, description: desc || '', fromPrice: 0, groups: [], id: id,
-             imageId: F(foto), soldOut: false, tag: '', title: titulo };
-  }
-  var DESC_PIZZA = 'Escolha o tamanho e até 2 sabores. Acompanha maionese temperada.';
-  /* Capas dos produtos de pizza: no artefato eram fotos que não estão em public/fotos. */
-  var CAPA_GENERICA = F('generico.webp');
-
-  return {
-    'menu/promocoes': {
-      blurb: 'Combos com borda de catupiry grátis.', order: 0, title: 'COMBOS',
-      products: [
-        { art: 'combo', basePrice: 54.99, description: '1 pizza grande + 1 refrigerante 1,5 L + borda de catupiry grátis.', fromPrice: 0,
-          groups: [grupoSabores('c1-p1', 'Sabores da pizza', TODOS), refri('c1-b', 'Refrigerante 1,5 L', 1)],
-          id: 'combo-1', imageId: F('combo-1.jpg'), soldOut: false, tag: 'Combo', title: 'Combo Econômico' },
-        { art: 'combo', basePrice: 94.99, description: '2 pizzas grandes + 1 refrigerante 1,5 L + borda de catupiry grátis.', fromPrice: 0,
-          groups: [grupoSabores('c2-p1', 'Sabores da 1ª pizza', TODOS), grupoSabores('c2-p2', 'Sabores da 2ª pizza', TODOS), refri('c2-b', 'Refrigerante 1,5 L', 1)],
-          id: 'combo-2', imageId: F('combo-2.webp'), soldOut: false, tag: 'Combo', title: 'Combo Casal' },
-        { art: 'combo', basePrice: 144.99, description: '3 pizzas grandes + 2 refrigerantes 1,5 L + borda de catupiry grátis.', fromPrice: 0,
-          groups: [grupoSabores('c3-p1', 'Sabores da 1ª pizza', TODOS), grupoSabores('c3-p2', 'Sabores da 2ª pizza', TODOS),
-                   grupoSabores('c3-p3', 'Sabores da 3ª pizza', TODOS), refri('c3-b', 'Refrigerante 1,5 L (2)', 2)],
-          id: 'combo-3', imageId: F('combo-3.webp'), soldOut: false, tag: 'Combo', title: 'Combo Família' },
-        { art: 'combo', basePrice: 60, description: 'Pizza de 9 pedaços com 3 sabores — frango com catupiry, portuguesa e calabresa — e uma Coca-Cola original 1,5 L.',
-          fromPrice: 0, groups: [], id: 'chefe-da-casa', imageId: CAPA_GENERICA, soldOut: false, tag: 'Chefe da casa', title: 'Promoção Chefe da Casa' },
-      ],
-    },
-    'menu/promocionais': {
-      blurb: 'Sabores 01 a 06.', order: 1, title: 'Pizzas Promocionais',
-      products: [{ art: 'pizza-classic', basePrice: 0, description: DESC_PIZZA, fromPrice: 34,
-        groups: [tamanhos('gp-t', [34, 37, 45]),
-                 grupoSabores('gp-s', 'Escolha o sabor', ['frango-catupiry', 'bauru', 'baiana', 'portuguesa-1', 'baiacatu', 'francheddar']),
-                 turbinar('gp-e'), molhos('gp-m')],
-        id: 'promo-g', imageId: CAPA_GENERICA, soldOut: false, tag: '', title: 'Pizza Promocional' }],
-    },
-    'menu/tradicionais': {
-      blurb: 'Sabores 17 a 31.', order: 3, title: 'Pizzas Tradicionais',
-      products: [{ art: 'pizza-classic', basePrice: 0, description: DESC_PIZZA, fromPrice: 38,
-        groups: [tamanhos('gt-t', [38, 45, 56]),
-                 grupoSabores('gt-s', 'Escolha o sabor', ['atum', 'americana', 'caipira', 'carijo', 'cinco-queijos', 'caletos', 'palmito',
-                   'portuguesa-2', 'quatro-queijos', 'suprema', 'toscana', 'vegetariana', 'maysa', 'frango-cream-cheese']),
-                 turbinar('gt-e'), molhos('gt-m')],
-        id: 'trad-g', imageId: CAPA_GENERICA, soldOut: false, tag: '', title: 'Pizza Tradicional' }],
-    },
-    'menu/especiais': {
-      blurb: 'Sabores 32 a 36.', order: 4, title: 'Pizzas Especiais',
-      products: [{ art: 'pizza-classic', basePrice: 0, description: DESC_PIZZA, fromPrice: 40,
-        groups: [tamanhos('ge-t', [40, 47, 60]),
-                 grupoSabores('ge-s', 'Escolha o sabor', ['a-moda-chefe-paulista', 'a-moda-do-fregues', 'mista', 'peperoni', 'a-moda-da-patroa']),
-                 turbinar('ge-e'), molhos('ge-m')],
-        id: 'esp-g', imageId: CAPA_GENERICA, soldOut: false, tag: '', title: 'Pizza Especial' }],
-    },
-    'menu/doces': {
-      blurb: 'Sabores 37 e 38.', order: 5, title: 'Pizzas Doces',
-      products: [{ art: 'pizza-classic', basePrice: 0, description: DESC_PIZZA, fromPrice: 35,
-        groups: [tamanhos('gd-t', [35, 45, 55]),
-                 { fractional: true, id: 'gd-s', max: 2, min: 1, priceModel: 'max', title: 'Escolha o sabor', options: [
-                   { description: 'Mussarela e goiabada.', id: 'romeu-e-julieta', imageId: SF('romeu-e-julieta'), price: 0, soldOut: false, title: '37 · Romeu e Julieta' },
-                   { description: 'Chocolate, chocolate granulado e leite condensado.', id: 'brigadeiro', imageId: SF('brigadeiro'), price: 0, soldOut: false, title: '38 · Brigadeiro' },
-                 ] },
-                 turbinar('gd-e'), molhos('gd-m')],
-        id: 'doce-g', imageId: SF('romeu-e-julieta'), soldOut: false, tag: '', title: 'Pizza Doce' }],
-    },
-    'menu/c-lata': {
-      blurb: '', order: 5, title: 'Refrigerantes — lata e 600 ml',
-      products: [
-        bebida('b1', 'Coca-Cola 350 ml', 7, 'coca-cola-350-sem-fundo.webp', 'can', 'Lata gelada.'),
-        bebida('b2', 'Coca-Cola 600 ml', 9, 'coca-cola-600-sem-fundo.webp', 'bottle', 'Garrafa.'),
-        bebida('b3', 'Coca-Cola Zero 600 ml', 9, 'coca-cola-zero-600-sem-fundo.webp', 'bottle', 'Garrafa.'),
-      ],
-    },
-    'menu/c-15': {
-      blurb: '', order: 6, title: 'Refrigerantes — 1,5 L',
-      products: [
-        bebida('b4', 'Coca-Cola 1,5 L', 13, 'coca-cola-1-5-sem-fundo.webp'),
-        bebida('b5', 'Coca-Cola Zero 1,5 L', 13, 'coca-cola-zero-1-5-sem-fundo.webp'),
-        bebida('b6', 'Guaraná Antarctica 1,5 L', 13, 'guarana-antarctica-1-5-sem-fundo.webp'),
-        bebida('b7', 'Guaraná Coroa 1,5 L', 7, 'guarana-coroa-1-5-sem-fundo.webp'),
-      ],
-    },
-    'menu/c-2l': {
-      blurb: '', order: 7, title: 'Refrigerantes — 2 L e 2,5 L',
-      products: [
-        bebida('b8', 'Coca-Cola 2 L', 17, 'coca-cola-2-sem-fundo.webp'),
-        bebida('b9', 'Coca-Cola Zero 2 L', 17, 'coca-cola-zero-2-sem-fundo.webp'),
-        bebida('b10', 'Guaraná Antarctica 2 L', 15, 'guarana-antarctica-2-sem-fundo.webp'),
-        bebida('b11', 'Guaraná Coroa / UAI 2 L', 10, 'guarana-coroa-uai-2-sem-fundo.webp'),
-        bebida('b12', 'Coca-Cola 2,5 L', 19.9, 'coca-cola-2-5-sem-fundo.webp'),
-      ],
-    },
-    'menu/adicionais': {
-      blurb: 'Ingredientes extras e molhos.', order: 9, title: 'Adicionais e molhos',
-      products: [
-        { art: 'extra', basePrice: 7, description: 'Consulte os sabores disponíveis.', fromPrice: 0, groups: [], id: 'cobertura-extra', imageId: '', soldOut: false, tag: 'A partir de', title: 'Cobertura extra' },
-        { art: 'extra', basePrice: 6, description: 'Consulte os ingredientes disponíveis.', fromPrice: 0, groups: [], id: 'adicional-ingredientes', imageId: '', soldOut: false, tag: 'A partir de', title: 'Adicional de ingredientes' },
-        { art: 'extra', basePrice: 8, description: '100 gramas de muçarela.', fromPrice: 0, groups: [], id: 'd1', imageId: '', soldOut: false, tag: '', title: 'Mussarela (100 g)' },
-        { art: 'extra', basePrice: 5, description: '100 gramas de calabresa.', fromPrice: 0, groups: [], id: 'd2', imageId: '', soldOut: false, tag: '', title: 'Calabresa (100 g)' },
-        { art: 'extra', basePrice: 9, description: 'Requeijão cremoso da marca Catupiry.', fromPrice: 0, groups: [], id: 'd3', imageId: '', soldOut: false, tag: '', title: 'Catupiry em meia pizza (100 g)' },
-        { art: 'extra', basePrice: 18, description: '', fromPrice: 0, groups: [], id: 'd4', imageId: '', soldOut: false, tag: '', title: 'Catupiry na pizza toda (200 g)' },
-        { art: 'extra', basePrice: 8, description: 'Bacon fatiado.', fromPrice: 0, groups: [], id: 'd5', imageId: '', soldOut: false, tag: '', title: 'Bacon em meia pizza (100 g)' },
-        { art: 'extra', basePrice: 16, description: 'Bacon fatiado.', fromPrice: 0, groups: [], id: 'd6', imageId: '', soldOut: false, tag: '', title: 'Bacon na pizza toda (200 g)' },
-        { art: 'extra', basePrice: 2.5, description: '5 maionese + 5 catchup.', fromPrice: 0, groups: [], id: 'd7', imageId: '', soldOut: false, tag: '', title: 'Kit extra de molhos' },
-      ],
-    },
-    'config/loja': {
-      atendeDelivery: true, atendeRetirada: true, atendeSalao: true,
-      cidades: 'Cariacica, Vila Velha e Vitória',
-      endereco: 'Rua Castelo Branco, 39 — Bela Aurora, Cariacica - ES (em frente à escola Tarcísio Montanari)',
-      entregaMax: 55, entregaMin: 30, fuso: 'America/Sao_Paulo',
-      instagram: 'https://www.instagram.com/pizzaria_chefepaulista/',
-      logoId: F('logo.webp'),
-      nome: 'Pizzaria Chefe Paulista', pedidoMinimo: 15, retiradaMax: 15, retiradaMin: 0,
-      semana: { 0: [['18:00', '23:30']], 1: [['18:00', '23:30']], 2: [['18:00', '23:30']], 3: [['18:00', '23:30']],
-                4: [['18:00', '23:30']], 5: [['18:00', '23:30']], 6: [['18:00', '23:30']] },
-      tagline: 'Forno a lenha e borda de catupiry grátis',
-      taxaServico: 0.99,
-    },
-    'config/entrega': {
-      bairros: [
-        { ativo: true, cidade: 'Cariacica', id: 'r1', nome: 'Bela Aurora', taxa: 3 },
-        { ativo: true, cidade: 'Cariacica', id: 'r2', nome: 'Alto Boa Vista', taxa: 8 },
-        { ativo: true, cidade: 'Cariacica', id: 'r3', nome: 'Bandeirantes', taxa: 7 },
-        { ativo: true, cidade: 'Cariacica', id: 'r4', nome: 'Campo Grande', taxa: 8 },
-        { ativo: true, cidade: 'Cariacica', id: 'r5', nome: 'Itacibá', taxa: 9 },
-        { ativo: true, cidade: 'Vila Velha', id: 'r6', nome: 'Glória', taxa: 12 },
-        { ativo: true, cidade: 'Vila Velha', id: 'r7', nome: 'Praia da Costa', taxa: 15 },
-        { ativo: true, cidade: 'Vila Velha', id: 'r8', nome: 'Itapuã', taxa: 15 },
-        { ativo: true, cidade: 'Vitória', id: 'r9', nome: 'Jardim da Penha', taxa: 18 },
-        { ativo: true, cidade: 'Vitória', id: 'r10', nome: 'Praia do Canto', taxa: 18 },
-      ],
-    },
-    'config/cupons': { lista: [{ ativo: true, codigo: 'CHEFEPS10', rotulo: '10% de desconto', tipo: 'percentual', valor: 10 }] },
-    'config/tema': { id: 'claro' },
-  };
-})();
-</script>
-
-<script>
-/* ═══ MODO LOCAL (sem o ambiente do Claude) ════════════════════════════
-   O cardápio original falava com o banco e o armazenamento de fotos do
-   artefato por meio de window.claude. Aqui essa mesma interface é
-   recriada em cima do localStorage do navegador, para o resto do código
-   continuar igual:
-
-     db         → documentos JSON em localStorage (prefixo chefepaulista/db/)
-     user       → um "cliente local" por navegador; edição liberada com ?admin=1
-     assets     → fotos enviadas pelo painel viram data URL no localStorage
-     permissions→ não pede nada (tudo é local)
-
-   Na primeira visita, o banco começa com o cardápio, a loja, os bairros,
-   os cupons e o tema que estavam no artefato (SEED_LOCAL, logo abaixo).
-   Para voltar a esse estado: abra a página com ?reset=1.              */
-(function () {
+  var LOJA_ID = '00000000-0000-0000-0000-000000000001';
   var NS = 'chefepaulista/db/';
-  var SEED_KEY = 'chefepaulista/seed-versao';
-  var SEED_VERSAO = '2026-12-02-mapa';
-  var ADMIN_KEY = 'chefepaulista/admin';
   var USER_KEY = 'chefepaulista/usuario-local';
-  var ASSET_NS = 'chefepaulista/foto/';
+  var PASTA_FOTOS = './public/fotos/';
+  /* Até o banco gravar a extensão no id, só combo-1 é .jpg (relatório técnico). */
+  var EXT_ESPECIAL = { 'combo-1': 'jpg' };
+  var REMOTOS = /^(menu\/|config\/(loja|entrega|cupons)$)/;
+  var TEMPO_LIMITE_MS = 10000;
+  var FILTRO_LOJA = 'loja_id=eq.' + encodeURIComponent(LOJA_ID);
 
-  var ls = (function () { try { var k = '__t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { return null; } })();
+  /* ── armazenamento local (só dados do aparelho) ── */
+  var ls = (function () { try { var k = '__t'; root.localStorage.setItem(k, '1'); root.localStorage.removeItem(k); return root.localStorage; } catch (e) { return null; } })();
   var memoria = {};
   function ler(k) { try { return ls ? ls.getItem(k) : (k in memoria ? memoria[k] : null); } catch (e) { return null; } }
-  function gravar(k, v) {
-    if (ls) { ls.setItem(k, v); } else { memoria[k] = v; }
-  }
+  function gravar(k, v) { if (ls) ls.setItem(k, v); else memoria[k] = v; }
   function apagar(k) { try { if (ls) ls.removeItem(k); else delete memoria[k]; } catch (e) {} }
   function chaves() {
     var out = [];
@@ -865,155 +633,293 @@ window.SEED_LOCAL = (function () {
   }
   function clonar(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
 
-  /* ── parâmetros da URL ── */
-  var q = new URLSearchParams(location.search);
-  if (q.has('reset')) {
-    chaves().filter(function (k) { return k.indexOf(NS) === 0; }).forEach(apagar);
-    apagar(SEED_KEY);
-  }
-  if (q.get('admin') === '1') gravar(ADMIN_KEY, '1');
-  if (q.get('admin') === '0') apagar(ADMIN_KEY);
+  /* Limpa cardápio/loja que versões antigas guardaram no navegador. */
+  chaves().filter(function (k) { return k.indexOf(NS) === 0 && REMOTOS.test(k.slice(NS.length)); }).forEach(apagar);
+  apagar('chefepaulista/seed-versao');
 
-  /* ── estado inicial ── */
-  if (ler(SEED_KEY) !== SEED_VERSAO) {
-    var seed = window.SEED_LOCAL || {};
-    Object.keys(seed).forEach(function (path) {
-      /* Só preenche o que ainda não existe: edições feitas no painel ficam. */
-      var atualRaw = ler(NS + path);
-      if (atualRaw == null) { gravar(NS + path, JSON.stringify(seed[path])); return; }
-      /* Versão MAPA: acrescenta os ingredientes adicionais às pizzas e à categoria
-         de adicionais já salvas, sem mexer em preço, sabor ou foto editados. */
-      if (path.indexOf('menu/') !== 0) return;
-      try {
-        var atual = JSON.parse(atualRaw), novo = seed[path], mudou = false;
-        (atual.products || []).forEach(function (p) {
-          var pNovo = (novo.products || []).filter(function (x) { return x.id === p.id; })[0];
-          if (!pNovo) return;
-          p.groups = p.groups || [];
-          (pNovo.groups || []).forEach(function (gNovo) {
-            var g = p.groups.filter(function (x) { return x.id === gNovo.id; })[0];
-            if (!g) { p.groups.push(gNovo); mudou = true; return; }
-            if (/-e$/.test(gNovo.id)) {
-              gNovo.options.forEach(function (o) {
-                if (!g.options.some(function (x) { return x.id === o.id; })) { g.options.push(o); mudou = true; }
-              });
-              if (g.title === 'Quer turbinar?') { g.title = gNovo.title; g.max = gNovo.max; mudou = true; }
-            }
-          });
+  function erro(code, msg) { var e = new Error(msg); e.code = code; return e; }
+
+  /* ── /api/config: única fonte da URL e da chave publishable ── */
+  var promessaConfig = null;
+  function obterConfig() {
+    if (!promessaConfig) {
+      promessaConfig = Promise.resolve().then(function () {
+        return root.fetch('/api/config', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
         });
-        (novo.products || []).forEach(function (pNovo) {
-          if (!(atual.products || []).some(function (p) { return p.id === pNovo.id; })) {
-            atual.products = (atual.products || []).concat([pNovo]); mudou = true;
-          }
-        });
-        if (path === 'menu/adicionais' && atual.title === 'Adicionais') { atual.title = novo.title; atual.blurb = novo.blurb; mudou = true; }
-        if (mudou) gravar(NS + path, JSON.stringify(atual));
-      } catch (e) {}
-    });
-    gravar(SEED_KEY, SEED_VERSAO);
-  }
-
-  /* ── banco de documentos ── */
-  var ouvintes = []; /* { tipo:'doc'|'col', path, ordem, cb } */
-
-  function lerDoc(path) {
-    var raw = ler(NS + path);
-    if (raw == null) return undefined;
-    try { return JSON.parse(raw); } catch (e) { return undefined; }
-  }
-  function snapDoc(path) {
-    var d = lerDoc(path);
-    var id = path.split('/').pop();
-    return { id: id, exists: d !== undefined, ref: docRef(path), data: function () { return clonar(d); } };
-  }
-  function filhos(col) {
-    var pre = NS + col + '/';
-    return chaves()
-      .filter(function (k) { return k.indexOf(pre) === 0 && k.slice(pre.length).indexOf('/') === -1; })
-      .map(function (k) { return k.slice(NS.length); });
-  }
-  function snapCol(col, ordem) {
-    var docs = filhos(col).map(snapDoc).filter(function (s) { return s.exists; });
-    if (ordem) {
-      docs.sort(function (a, b) {
-        var x = a.data()[ordem.campo], y = b.data()[ordem.campo];
-        var r = x === y ? 0 : (x === undefined ? 1 : y === undefined ? -1 : (x < y ? -1 : 1));
-        if (r === 0) r = a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-        return ordem.dir === 'desc' ? -r : r;
+      }).then(function (r) {
+        if (!r.ok) throw erro('config', 'config ' + r.status);
+        return r.json();
+      }).then(function (c) {
+        var url = c && typeof c.supabaseUrl === 'string' ? c.supabaseUrl.trim() : '';
+        var chave = c && typeof c.supabaseAnonKey === 'string' ? c.supabaseAnonKey.trim() : '';
+        if (!url || !chave) throw erro('config', 'config incompleta');
+        return { url: url.replace(/\/+$/, ''), chave: chave };
       });
-    } else {
-      docs.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
     }
-    return { docs: docs, size: docs.length, empty: docs.length === 0 };
-  }
-  function avisar(path) {
-    var col = path.split('/').slice(0, -1).join('/');
-    ouvintes.slice().forEach(function (o) {
-      try {
-        if (o.tipo === 'doc' && o.path === path) o.cb(snapDoc(path));
-        else if (o.tipo === 'col' && o.path === col) o.cb(snapCol(col, o.ordem));
-      } catch (e) { console.error(e); }
-    });
-  }
-  function escuta(o) {
-    ouvintes.push(o);
-    setTimeout(function () {
-      if (ouvintes.indexOf(o) === -1) return;
-      try { o.cb(o.tipo === 'doc' ? snapDoc(o.path) : snapCol(o.path, o.ordem)); } catch (e) { console.error(e); }
-    }, 0);
-    return function () { var i = ouvintes.indexOf(o); if (i !== -1) ouvintes.splice(i, 1); };
-  }
-  function salvar(path, valor) {
-    try { gravar(NS + path, JSON.stringify(valor)); }
-    catch (e) { var err = new Error('Sem espaço no navegador para salvar.'); err.code = 'quota_or_state'; return Promise.reject(err); }
-    avisar(path);
-    return Promise.resolve();
+    return promessaConfig;
   }
 
-  function docRef(path) {
+  /* ── GET no PostgREST: só leitura, header apikey, sem Authorization ── */
+  var ESPERA_RETRY_MS = 800;
+  function esperar(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function umaLeitura(cfg, caminho) {
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, TEMPO_LIMITE_MS) : null;
+    function limpar() { if (timer) { clearTimeout(timer); timer = null; } }
+    return Promise.resolve().then(function () {
+      return root.fetch(cfg.url + '/rest/v1/' + caminho, {
+        method: 'GET',
+        headers: { apikey: cfg.chave, Accept: 'application/json' },
+        signal: ctl ? ctl.signal : undefined,
+      });
+    }).then(function (r) {
+      if (!r.ok) { var e = erro('http', 'HTTP ' + r.status); e.status = r.status; throw e; }
+      return r.json().catch(function () { throw erro('data', 'resposta inválida'); });
+    }).catch(function (e) {
+      if (e && (e.code === 'http' || e.code === 'data')) throw e;
+      throw erro('network', 'falha de rede');
+    }).then(function (v) { limpar(); return v; }, function (e) { limpar(); throw e; });
+  }
+  /* Um retry (800 ms) só para rede ou 5xx; 4xx e JSON inválido não repetem. */
+  function consultar(cfg, caminho) {
+    return umaLeitura(cfg, caminho).catch(function (e) {
+      var repete = e && (e.code === 'network' || (e.code === 'http' && e.status >= 500));
+      if (!repete) throw e;
+      return esperar(ESPERA_RETRY_MS).then(function () { return umaLeitura(cfg, caminho); });
+    });
+  }
+
+  function lista(v) { if (!Array.isArray(v)) throw erro('data', 'resposta inválida'); return v; }
+
+  /* As 5 consultas da seção 8 do contrato. A do cardápio é o embed do plano A. */
+  var SELECT_LOJA = 'loja?select=*&' + FILTRO_LOJA + '&limit=1';
+  var SELECT_MENU = 'categorias?select=id,posicao,titulo,blurb,'
+    + 'produtos(id,posicao,titulo,descricao,preco_base,preco_a_partir,arte,imagem_id,imagem_id_nova,sem_fundo,esgotado,tag,'
+    + 'grupos_opcoes(id,posicao,titulo,minimo,maximo,modelo_preco,fracionado,'
+    + 'opcoes(id,grupo_id,posicao,titulo,descricao,preco,esgotado,imagem_id,imagem_id_nova,sem_fundo)))'
+    + '&' + FILTRO_LOJA
+    + '&order=posicao.asc&produtos.order=posicao.asc&produtos.grupos_opcoes.order=posicao.asc&produtos.grupos_opcoes.opcoes.order=posicao.asc';
+  var SELECT_BAIRROS = 'bairros?select=id,posicao,cidade,nome,taxa,ativo&' + FILTRO_LOJA + '&ativo=eq.true&order=posicao.asc';
+  var SELECT_CUPONS = 'cupons?select=codigo,posicao,tipo,valor,rotulo,ativo&' + FILTRO_LOJA + '&ativo=eq.true&order=posicao.asc';
+  var SELECT_HORARIOS = 'horarios?select=dia,posicao,inicio,fim&' + FILTRO_LOJA + '&order=dia.asc,posicao.asc';
+
+  /* ── mapeadores: snake_case do banco → formato que o React já lê ── */
+  function porPosicao(a, b) { return (Number(a && a.posicao) || 0) - (Number(b && b.posicao) || 0); }
+  function listaPorPosicao(v) { return (Array.isArray(v) ? v.slice() : []).sort(porPosicao); }
+
+  /* Imagem: imagem_id_nova tem prioridade; depois imagem_id; senão vazio (arte de reserva). */
+  function resolverFoto(x) {
+    var id = x && (x.imagem_id_nova || x.imagem_id);
+    if (!id) return '';
+    id = String(id);
+    return PASTA_FOTOS + id + '.' + (EXT_ESPECIAL[id] || 'webp');
+  }
+
+  function mapOpcao(o) {
     return {
-      id: path.split('/').pop(),
-      path: path,
-      get: function () { return Promise.resolve(snapDoc(path)); },
-      set: function (v, opt) {
-        var base = opt && opt.merge ? (lerDoc(path) || {}) : {};
-        return salvar(path, Object.assign(base, clonar(v)));
-      },
+      id: o.id, grupoId: o.grupo_id, posicao: o.posicao,
+      title: o.titulo, description: o.descricao || '',
+      price: Number(o.preco) || 0, soldOut: o.esgotado === true,
+      imageId: resolverFoto(o), semFundo: o.sem_fundo === true,
+    };
+  }
+  function mapGrupo(g) {
+    /* Contrato §5.1: modelo desconhecido é erro de dados, nunca vira soma. */
+    if (g.modelo_preco !== 'sum' && g.modelo_preco !== 'max' && g.modelo_preco !== 'avg')
+      throw erro('data', 'modelo_preco desconhecido: ' + g.modelo_preco);
+    return {
+      id: g.id, posicao: g.posicao, title: g.titulo,
+      min: Number(g.minimo) || 0, max: Number(g.maximo) || 0,
+      priceModel: g.modelo_preco, fractional: g.fracionado === true,
+      options: listaPorPosicao(g.opcoes).map(mapOpcao),
+    };
+  }
+  function mapProduto(p) {
+    return {
+      id: p.id, posicao: p.posicao, categoriaId: p.categoria_id,
+      title: p.titulo, description: p.descricao || '',
+      basePrice: Number(p.preco_base) || 0, fromPrice: Number(p.preco_a_partir) || 0,
+      art: p.arte || 'pizza-classic', tag: p.tag || '',
+      soldOut: p.esgotado === true,
+      imageId: resolverFoto(p), semFundo: p.sem_fundo === true,
+      groups: listaPorPosicao(p.grupos_opcoes).map(mapGrupo),
+    };
+  }
+  function mapCategoria(c) {
+    return {
+      id: c.id, posicao: c.posicao, order: c.posicao,
+      title: c.titulo, blurb: c.blurb || '',
+      products: listaPorPosicao(c.produtos).map(mapProduto),
+    };
+  }
+
+  /* Horários: dia asc, posicao asc; o array de cada dia fica na ordem das faixas. */
+  function ordenarHorarios(v) {
+    return (Array.isArray(v) ? v.slice() : []).sort(function (a, b) {
+      return ((Number(a.dia) || 0) - (Number(b.dia) || 0)) || porPosicao(a, b);
+    });
+  }
+  function mapLoja(l, horarios) {
+    var semana = {};
+    ordenarHorarios(horarios).forEach(function (h) {
+      var dia = Number(h.dia);
+      (semana[dia] = semana[dia] || []).push([String(h.inicio).slice(0, 5), String(h.fim).slice(0, 5)]);
+    });
+    var d = {
+      nome: l.nome || '', tagline: l.tagline || '', endereco: l.endereco || '',
+      telefone: l.telefone || '', whatsapp: l.whatsapp || '', instagram: l.instagram || '',
+      atendeSalao: l.atende_salao === true, atendeRetirada: l.atende_retirada === true,
+      atendeDelivery: l.atende_delivery === true, cidades: l.cidades || '',
+      pedidoMinimo: Number(l.pedido_minimo) || 0, taxaServico: Number(l.taxa_servico) || 0,
+      entregaMin: Number(l.entrega_min) || 0, entregaMax: Number(l.entrega_max) || 0,
+      retiradaMin: Number(l.retirada_min) || 0, retiradaMax: Number(l.retirada_max) || 0,
+      fuso: l.fuso || 'America/Sao_Paulo', semana: semana,
+    };
+    if (l.logo_id) d.logoId = PASTA_FOTOS + l.logo_id + '.webp';
+    return d;
+  }
+  function mapBairro(b) {
+    return { id: b.id, posicao: b.posicao, cidade: b.cidade || '', nome: b.nome || '', taxa: Number(b.taxa) || 0, ativo: b.ativo === true };
+  }
+  function mapCupom(c) {
+    return { codigo: c.codigo, posicao: c.posicao, tipo: c.tipo, valor: Number(c.valor) || 0, rotulo: c.rotulo || '', ativo: c.ativo === true };
+  }
+
+  /* ── carga: cada fonte consulta uma vez e compartilha o resultado ── */
+  var fontes = {};
+  function fonte(nome, fn) { return fontes[nome] || (fontes[nome] = fn()); }
+  function comConfig(caminho) {
+    return obterConfig().then(function (cfg) { return consultar(cfg, caminho); });
+  }
+  function carregarMenu() {
+    return fonte('menu', function () {
+      return comConfig(SELECT_MENU).then(function (r) { return lista(r).slice().sort(porPosicao).map(mapCategoria); });
+    });
+  }
+  function carregarLoja() {
+    return fonte('loja', function () {
+      return obterConfig().then(function (cfg) {
+        return Promise.all([consultar(cfg, SELECT_LOJA), consultar(cfg, SELECT_HORARIOS)]);
+      }).then(function (r) {
+        var lojas = lista(r[0]);
+        if (!lojas.length) throw erro('not_found', 'loja não encontrada');
+        return mapLoja(lojas[0], lista(r[1]));
+      });
+    });
+  }
+  function carregarEntrega() {
+    return fonte('entrega', function () {
+      return comConfig(SELECT_BAIRROS).then(function (r) { return { bairros: lista(r).slice().sort(porPosicao).map(mapBairro) }; });
+    });
+  }
+  function carregarCupons() {
+    return fonte('cupons', function () {
+      return comConfig(SELECT_CUPONS).then(function (r) { return { lista: lista(r).slice().sort(porPosicao).map(mapCupom) }; });
+    });
+  }
+
+  function snapRemoto(id, dados, existe) {
+    return { id: id, exists: existe, data: function () { return clonar(dados); } };
+  }
+
+  /* ── banco local (data/*, config/tema, usuário local) ── */
+  var ouvintes = [];
+  function lerDoc(path) { var raw = ler(NS + path); if (raw == null) return undefined; try { return JSON.parse(raw); } catch (e) { return undefined; } }
+  function snapLocal(path) { var d = lerDoc(path); return snapRemoto(path.split('/').pop(), d, d !== undefined); }
+  function avisar(path) {
+    ouvintes.slice().forEach(function (o) { if (o.path === path) { try { o.cb(snapLocal(path)); } catch (e) {} } });
+  }
+  function docLocal(path) {
+    function salvar(v, opt) {
+      var base = opt && opt.merge ? (lerDoc(path) || {}) : {};
+      try { gravar(NS + path, JSON.stringify(Object.assign(base, clonar(v)))); }
+      catch (e) { return Promise.reject(erro('quota_or_state', 'Sem espaço no navegador.')); }
+      avisar(path); return Promise.resolve();
+    }
+    return {
+      id: path.split('/').pop(), path: path,
+      get: function () { return Promise.resolve(snapLocal(path)); },
+      set: salvar,
       update: function (v) {
-        var atual = lerDoc(path);
-        if (atual === undefined) { var e = new Error('documento não existe'); e.code = 'not_found'; return Promise.reject(e); }
-        return salvar(path, Object.assign(atual, clonar(v)));
+        var a = lerDoc(path);
+        if (a === undefined) return Promise.reject(erro('not_found', 'documento não existe'));
+        return salvar(Object.assign(a, clonar(v)));
       },
       delete: function () { apagar(NS + path); avisar(path); return Promise.resolve(); },
-      onSnapshot: function (cb) { return escuta({ tipo: 'doc', path: path, cb: cb }); },
-      collection: function (sub) { return colRef(path + '/' + sub); },
+      onSnapshot: function (cb) {
+        var o = { path: path, cb: cb }; ouvintes.push(o);
+        setTimeout(function () { if (ouvintes.indexOf(o) !== -1) { try { cb(snapLocal(path)); } catch (e) {} } }, 0);
+        return function () { var i = ouvintes.indexOf(o); if (i !== -1) ouvintes.splice(i, 1); };
+      },
+      collection: function (sub) { return colLocal(path + '/' + sub); },
     };
   }
-  function consulta(col, ordem) {
+  function colLocal(col) {
     return {
-      orderBy: function (campo, dir) { return consulta(col, { campo: campo, dir: dir || 'asc' }); },
-      get: function () { return Promise.resolve(snapCol(col, ordem)); },
-      onSnapshot: function (cb) { return escuta({ tipo: 'col', path: col, ordem: ordem, cb: cb }); },
+      id: col.split('/').pop(),
+      doc: function (id) { return docLocal(col + '/' + id); },
+      orderBy: function () { return this; },
+      get: function () { return Promise.resolve({ docs: [], size: 0, empty: true }); },
+      onSnapshot: function (cb) { setTimeout(function () { if (typeof cb === 'function') cb({ docs: [], size: 0, empty: true }); }, 0); return function () {}; },
     };
   }
-  function colRef(col) {
-    var c = consulta(col, null);
-    c.id = col.split('/').pop();
-    c.doc = function (id) { return docRef(col + '/' + (id || ('d' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)))); };
-    c.add = function (v) { var r = c.doc(); return r.set(v).then(function () { return r; }); };
+
+  /* ── fachada remota (somente leitura; falha nunca entrega dado parcial) ── */
+  function assinar(carga, id, cb, onErr) {
+    var vivo = true;
+    carga().then(function (d) {
+      if (vivo && typeof cb === 'function') cb(snapRemoto(id, d, true));
+    }, function (e) {
+      if (vivo && typeof onErr === 'function') { try { onErr(e); } catch (x) {} }
+    });
+    return function () { vivo = false; };
+  }
+  function docRemoto(path, nome, carga) {
+    var rejeita = function () { return Promise.reject(erro('read_only', 'Somente leitura na homologação.')); };
+    return {
+      id: nome, path: path,
+      get: function () { return carga().then(function (d) { return snapRemoto(nome, d, true); }); },
+      set: rejeita, update: rejeita, delete: rejeita,
+      onSnapshot: function (cb, onErr) { return assinar(carga, nome, cb, onErr); },
+    };
+  }
+  function snapMenu(cats) {
+    var docs = cats.slice().sort(porPosicao).map(function (c) {
+      var corpo = Object.assign({}, c); delete corpo.id;
+      return snapRemoto(c.id, corpo, true);
+    });
+    return { docs: docs, size: docs.length, empty: docs.length === 0 };
+  }
+  function colMenu() {
+    var rejeita = function () { return Promise.reject(erro('read_only', 'Somente leitura na homologação.')); };
+    var c = {
+      id: 'menu',
+      orderBy: function () { return c; },
+      doc: function () { return { set: rejeita, update: rejeita, delete: rejeita }; },
+      get: function () { return carregarMenu().then(snapMenu); },
+      onSnapshot: function (cb, onErr) {
+        var vivo = true;
+        carregarMenu().then(function (m) { if (vivo && typeof cb === 'function') cb(snapMenu(m)); },
+          function (e) { if (vivo && typeof onErr === 'function') { try { onErr(e); } catch (x) {} } });
+        return function () { vivo = false; };
+      },
+    };
     return c;
   }
+
+  var cargasRemotas = { loja: carregarLoja, entrega: carregarEntrega, cupons: carregarCupons };
   var db = {
-    doc: docRef,
-    collection: colRef,
+    doc: function (path) {
+      var m = /^config\/(loja|entrega|cupons)$/.exec(path);
+      return m ? docRemoto(path, m[1], cargasRemotas[m[1]]) : docLocal(path);
+    },
+    collection: function (col) { return col === 'menu' ? colMenu() : colLocal(col); },
   };
 
-  /* Outra aba do mesmo navegador editou: repassa para quem está ouvindo. */
-  window.addEventListener('storage', function (e) {
-    if (e.key && e.key.indexOf(NS) === 0) avisar(e.key.slice(NS.length));
-  });
-
-  /* ── usuário local ── */
+  /* ── usuário local, sem admin ── */
   var usuario = (function () {
     var raw = ler(USER_KEY);
     if (raw) { try { return JSON.parse(raw); } catch (e) {} }
@@ -1024,41 +930,17 @@ window.SEED_LOCAL = (function () {
   var user = {
     id: function () { return Promise.resolve(usuario.id); },
     me: function () { return Promise.resolve(clonar(usuario)); },
-    canEdit: function () { return Promise.resolve(ler(ADMIN_KEY) === '1'); },
+    canEdit: function () { return Promise.resolve(false); },
   };
-
-  /* ── fotos enviadas pelo painel ── */
   var assets = {
-    upload: function (blob) {
-      return new Promise(function (res, rej) {
-        var fr = new FileReader();
-        fr.onload = function () {
-          var id = 'local-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          try { gravar(ASSET_NS + id, fr.result); res({ id: id, url: fr.result }); }
-          catch (e) { var err = new Error('sem espaço'); err.code = 'quota_or_state'; rej(err); }
-        };
-        fr.onerror = function () { var err = new Error('leitura'); err.code = 'invalid_request'; rej(err); };
-        fr.readAsDataURL(blob);
-      });
-    },
-    list: function () {
-      var ks = chaves().filter(function (k) { return k.indexOf(ASSET_NS) === 0; });
-      var bytes = ks.reduce(function (n, k) { return n + ((ler(k) || '').length); }, 0);
-      return Promise.resolve({ assets: ks.map(function (k) { return { id: k.slice(ASSET_NS.length) }; }),
-                               usage: { files: ks.length, bytes: bytes, max_files: 5000, max_bytes: 5 * 1024 * 1024 } });
-    },
+    upload: function () { return Promise.reject(erro('read_only', 'Upload desligado.')); },
+    list: function () { return Promise.resolve({ assets: [], usage: { files: 0, bytes: 0, max_files: 0, max_bytes: 0 } }); },
   };
-  window.__fotoLocal = function (id) { return ler(ASSET_NS + id); };
+  root.__fotoLocal = function () { return null; };
 
-  var servicos = {
-    db: db, user: user, assets: assets,
-    permissions: { request: function () { return Promise.resolve(true); } },
-  };
-  window.claude = {
-    local: true,
-    use: function (nome) { return Promise.resolve(servicos[nome] || null); },
-  };
-})();
+  var servicos = { db: db, user: user, assets: assets, permissions: { request: function () { return Promise.resolve(true); } } };
+  root.claude = { local: true, readOnly: true, use: function (nome) { return Promise.resolve(servicos[nome] || null); } };
+})(typeof window !== 'undefined' ? window : globalThis);
 </script>
 
 
@@ -1172,48 +1054,6 @@ const FADE_CARD = {
    só quem tem "Can edit" enxerga o painel de administração.
    ═══════════════════════════════════════════════════════════════ */
 
-const LOJA_PADRAO = {
-  nome: 'Pizzaria Chefe Paulista',
-  tagline: 'Forno a lenha · Bela Aurora, Cariacica — ES',
-  endereco: 'Rua Castelo Branco, 39 — Bela Aurora, Cariacica - ES',
-  telefone: '(27) 99844-2939',
-  whatsapp: '5527998442939',
-  infinitepayUrl: '',
-  instagram: 'https://www.instagram.com/pizzaria_chefepaulista/',
-  atendeSalao: true,
-  atendeRetirada: true,
-  atendeDelivery: true,
-  cidades: 'Cariacica, Vila Velha e Vitória',
-  pedidoMinimo: 15,
-  taxaServico: 0.99,
-  entregaMin: 30, entregaMax: 55,
-  retiradaMin: 0, retiradaMax: 15,
-  fuso: 'America/Sao_Paulo',
-  semana: {
-    0: [['18:00', '23:30']],
-    1: [['18:00', '23:30']],
-    2: [['18:00', '23:30']],
-    3: [['18:00', '23:30']],
-    4: [['18:00', '23:30']],
-    5: [['18:00', '23:30']],
-    6: [['18:00', '23:30']],
-  },
-};
-
-/* Bairros e taxas — valores de exemplo, editáveis no painel. */
-const BAIRROS_PADRAO = [
-  { id: 'r1', cidade: 'Cariacica',  nome: 'Bela Aurora',      taxa: 3,  ativo: true },
-  { id: 'r2', cidade: 'Cariacica',  nome: 'Alto Boa Vista',   taxa: 8,  ativo: true },
-  { id: 'r3', cidade: 'Cariacica',  nome: 'Bandeirantes',     taxa: 7,  ativo: true },
-  { id: 'r4', cidade: 'Cariacica',  nome: 'Campo Grande',     taxa: 8,  ativo: true },
-  { id: 'r5', cidade: 'Cariacica',  nome: 'Itacibá',          taxa: 9,  ativo: true },
-  { id: 'r6', cidade: 'Vila Velha', nome: 'Glória',           taxa: 12, ativo: true },
-  { id: 'r7', cidade: 'Vila Velha', nome: 'Praia da Costa',   taxa: 15, ativo: true },
-  { id: 'r8', cidade: 'Vila Velha', nome: 'Itapuã',           taxa: 15, ativo: true },
-  { id: 'r9', cidade: 'Vitória',    nome: 'Jardim da Penha',  taxa: 18, ativo: true },
-  { id: 'r10', cidade: 'Vitória',   nome: 'Praia do Canto',   taxa: 18, ativo: true },
-];
-
 /* Bairros vizinhos herdam a taxa fixa do polo de atendimento mais próximo. */
 const POLOS_BAIRROS_VIZINHOS = [
   { cidade: 'Cariacica', polo: 'Bela Aurora', nomes: ['Boa Sorte', 'Sotelândia', 'Vale Esperança'] },
@@ -1240,163 +1080,12 @@ function bairrosComTaxasDosPolos(bairros) {
   return lista;
 }
 
-const CUPONS_PADRAO = [
-  { codigo: 'PIZZA20',     tipo: 'percentual', valor: 20, rotulo: '20% no subtotal', ativo: true },
-  { codigo: 'WELCOME5',    tipo: 'valor',      valor: 5,  rotulo: 'R$ 5,00 de desconto', ativo: true },
-  { codigo: 'FRETEGRATIS', tipo: 'frete',      valor: 0,  rotulo: 'Entrega grátis', ativo: true },
-];
-
 const PAGAMENTOS = [
   { id: 'pix',      nome: 'PIX',               nota: 'Pague online pelo link InfinitePay ou com a chave no WhatsApp' },
   { id: 'dinheiro', nome: 'Dinheiro',          nota: 'Na entrega ou no balcão. Informe o troco.' },
   { id: 'credito',  nome: 'Cartão de crédito', nota: 'Visa, Mastercard, Elo e American Express' },
   { id: 'debito',   nome: 'Cartão de débito',  nota: 'Visa, Mastercard e Elo · na maquininha (entrega ou balcão)' },
   { id: 'picpay',   nome: 'PicPay',            nota: 'Pelo WhatsApp' },
-];
-
-const ADICIONAIS_OPTS = [
-  { id: 'a1', title: 'Mussarela extra (100 g)',  description: '', price: 8 },
-  { id: 'a2', title: 'Calabresa extra (100 g)',  description: '', price: 5 },
-  { id: 'a3', title: 'Catupiry em meia (100 g)', description: 'Requeijão cremoso Catupiry', price: 9 },
-  { id: 'a4', title: 'Catupiry na pizza toda (200 g)', description: '', price: 18 },
-  { id: 'a5', title: 'Bacon em meia (100 g)',    description: '', price: 8 },
-  { id: 'a6', title: 'Bacon na pizza toda (200 g)', description: '', price: 16 },
-];
-
-const adicionais = (id) => ({
-  id, title: 'Turbine a sua pizza', min: 0, max: 4,
-  priceModel: 'sum', fractional: false,
-  options: ADICIONAIS_OPTS.map((o) => ({ ...o })),
-});
-
-const molhos = (id) => ({
-  id, title: 'Molhos', min: 0, max: 2, priceModel: 'sum', fractional: false,
-  options: [{ id: 'm1', title: 'Kit extra de molhos', description: '5 maionese + 5 catchup', price: 2.5 }],
-});
-
-const saborGroup = (id, title, opts, max) => ({
-  id, title, min: 1, max, priceModel: 'max', fractional: true,
-  options: opts.map((o) => ({ ...o })),
-});
-
-const SABORES_TRAD = [
-  { id: 't1', title: 'Mussarela',          description: 'Molho de tomate, muçarela, azeitona e orégano.', price: 28 },
-  { id: 't2', title: 'Calabresa',          description: 'Molho de tomate, muçarela, calabresa, cebola, milho, azeitona e orégano.', price: 39.9 },
-  { id: 't3', title: 'Marguerita',         description: 'Molho de tomate, muçarela, tomate, manjericão e orégano.', price: 39.9 },
-  { id: 't4', title: 'Portuguesa',         description: 'Molho de tomate, muçarela, presunto, ovo, cebola, ervilha e azeitona.', price: 42 },
-  { id: 't5', title: 'Bacon',              description: 'Molho de tomate, muçarela, bacon fatiado e orégano.', price: 42 },
-  { id: 't6', title: 'Frango c/ Catupiry', description: 'Molho de tomate, muçarela, frango desfiado e Catupiry.', price: 44.9 },
-];
-const SABORES_ESP = [
-  { id: 'e1', title: 'Quatro Queijos',     description: 'Muçarela, provolone, parmesão e Catupiry.', price: 59.9 },
-  { id: 'e2', title: 'Camarão',            description: 'Molho de tomate, muçarela, camarão ao alho e óleo.', price: 74.9 },
-  { id: 'e3', title: 'Lombo Canadense',    description: 'Muçarela, lombo canadense, cebola roxa e Catupiry.', price: 64.9 },
-  { id: 'e4', title: 'Carne Seca',         description: 'Muçarela, carne seca desfiada, cebola e Catupiry.', price: 68.9 },
-];
-const SABORES_PREM = [
-  { id: 'p1', title: 'Parma & Rúcula',     description: 'Muçarela de búfala, presunto parma, rúcula e tomate seco.', price: 54.9 },
-  { id: 'p2', title: 'Filé ao Gorgonzola', description: 'Filé mignon em cubos, gorgonzola e nozes.', price: 79.9 },
-  { id: 'p3', title: 'Salmão',             description: 'Muçarela, salmão defumado, cream cheese e alcaparras.', price: 84.9 },
-];
-const SABORES_EXEC = [
-  { id: 'x1', title: 'Executiva Calabresa', description: 'Molho, muçarela, calabresa e cebola.', price: 49.9 },
-  { id: 'x2', title: 'Executiva Frango',    description: 'Molho, muçarela e frango desfiado.', price: 49.9 },
-  { id: 'x3', title: 'Executiva Presunto',  description: 'Molho, muçarela, presunto e orégano.', price: 49.9 },
-];
-
-const MENU_PADRAO = [
-  {
-    id: 'c-trad', order: 0, title: 'Pizzas Tradicionais',
-    blurb: 'Oito fatias, massa aberta na hora, assada na lenha.',
-    products: [{
-      id: 'trad-g', title: 'Grande — 8 pedaços',
-      description: 'Pizza com até 2 sabores e 8 fatias.',
-      basePrice: 0, fromPrice: 28, art: 'pizza-classic', tag: 'Mais pedida', soldOut: false,
-      groups: [saborGroup('g1', 'Escolha o sabor', SABORES_TRAD, 2), adicionais('g1b'), molhos('g1c')],
-    }],
-  },
-  {
-    id: 'c-esp', order: 1, title: 'Pizzas Especiais',
-    blurb: 'Ingredientes que pedem um pouco mais do forno.',
-    products: [{
-      id: 'esp-g', title: 'Grande especial',
-      description: 'Pizza com até 2 sabores e 8 fatias.',
-      basePrice: 0, fromPrice: 59.9, art: 'pizza-supreme', tag: '', soldOut: false,
-      groups: [saborGroup('g2', 'Escolha o sabor', SABORES_ESP, 2), adicionais('g2b')],
-    }],
-  },
-  {
-    id: 'c-prem', order: 2, title: 'Pizzas Premium',
-    blurb: 'Um sabor só — e ele ocupa a pizza inteira.',
-    products: [{
-      id: 'prem-g', title: 'Grande premium',
-      description: 'Pizza com 1 sabor e 8 fatias.',
-      basePrice: 0, fromPrice: 54.9, art: 'pizza-premium', tag: 'Novo', soldOut: false,
-      groups: [saborGroup('g3', 'Escolha o sabor', SABORES_PREM, 1), adicionais('g3b')],
-    }],
-  },
-  {
-    id: 'c-exec', order: 3, title: 'Pizzas Executivas',
-    blurb: 'O almoço resolvido, com o mesmo forno.',
-    products: [{
-      id: 'exec-g', title: 'Executiva G',
-      description: 'Pizza com até 2 sabores e 8 fatias.',
-      basePrice: 0, fromPrice: 49.9, art: 'pizza-classic', tag: '', soldOut: false,
-      groups: [saborGroup('g4', 'Escolha o sabor', SABORES_EXEC, 2)],
-    }],
-  },
-  {
-    id: 'c-promo', order: 4, title: 'Promoções',
-    blurb: 'Coloque o sabor da pizza no campo Observação.',
-    products: [
-      { id: 'pr1', title: 'Tradicional + Guaraná 1,5 L', description: '1 pizza de sabor tradicional + 1 refrigerante de 1,5 L.', basePrice: 49.9, fromPrice: 0, art: 'combo', tag: 'Combo', soldOut: false, groups: [] },
-      { id: 'pr2', title: 'Combo 1 — 2 tradicionais + 1 especial', description: 'Os sabores vão na observação.', basePrice: 134.9, fromPrice: 0, art: 'combo', tag: '', soldOut: false, groups: [] },
-      { id: 'pr3', title: 'Combo 2 — 2 especiais + 1 tradicional', description: 'Os sabores vão na observação.', basePrice: 149.9, fromPrice: 0, art: 'combo', tag: '', soldOut: false, groups: [] },
-      { id: 'pr4', title: 'Combo 3 — 2 tradicionais + 1 especial + Coca 2 L', description: 'Os sabores vão na observação.', basePrice: 149.9, fromPrice: 0, art: 'combo', tag: '', soldOut: false, groups: [] },
-      { id: 'pr5', title: 'Combo 4 — 2 especiais + 1 tradicional + Coca 2 L', description: 'Os sabores vão na observação.', basePrice: 164.9, fromPrice: 0, art: 'combo', tag: '', soldOut: false, groups: [] },
-      { id: 'pr6', title: 'Combo 5 — 2 tradicionais + 1 especial + Guaraná 2 L', description: 'Os sabores vão na observação.', basePrice: 144.9, fromPrice: 0, art: 'combo', tag: '', soldOut: false, groups: [] },
-      { id: 'pr7', title: 'Combo 6 — 2 especiais + 1 tradicional + Guaraná 2 L', description: 'Os sabores vão na observação.', basePrice: 159.9, fromPrice: 0, art: 'combo', tag: '', soldOut: false, groups: [] },
-    ],
-  },
-  {
-    id: 'c-lata', order: 5, title: 'Refrigerantes — lata e 600 ml', blurb: '',
-    products: [
-      { id: 'b1', title: 'Coca-Cola 350 ml', description: 'Lata gelada.', basePrice: 7, fromPrice: 0, art: 'can', tag: '', soldOut: false, groups: [] },
-      { id: 'b2', title: 'Coca-Cola 600 ml', description: 'Garrafa.', basePrice: 9, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b3', title: 'Coca-Cola Zero 600 ml', description: 'Garrafa.', basePrice: 9, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-    ],
-  },
-  {
-    id: 'c-15', order: 6, title: 'Refrigerantes — 1,5 L', blurb: '',
-    products: [
-      { id: 'b4', title: 'Coca-Cola 1,5 L', description: '', basePrice: 13, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b5', title: 'Coca-Cola Zero 1,5 L', description: '', basePrice: 13, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b6', title: 'Guaraná Antarctica 1,5 L', description: '', basePrice: 13, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b7', title: 'Guaraná Coroa 1,5 L', description: '', basePrice: 7, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-    ],
-  },
-  {
-    id: 'c-2l', order: 7, title: 'Refrigerantes — 2 L e 2,5 L', blurb: '',
-    products: [
-      { id: 'b8',  title: 'Coca-Cola 2 L', description: '', basePrice: 17, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b9',  title: 'Coca-Cola Zero 2 L', description: '', basePrice: 17, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b10', title: 'Guaraná Antarctica 2 L', description: '', basePrice: 15, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b11', title: 'Guaraná Coroa / UAI 2 L', description: '', basePrice: 10, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-      { id: 'b12', title: 'Coca-Cola 2,5 L', description: '', basePrice: 19.9, fromPrice: 0, art: 'bottle', tag: '', soldOut: false, groups: [] },
-    ],
-  },
-  {
-    id: 'c-add', order: 8, title: 'Adicionais e molhos', blurb: '',
-    products: [
-      { id: 'd1', title: 'Mussarela (100 g)', description: '100 gramas de muçarela.', basePrice: 8, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-      { id: 'd2', title: 'Calabresa (100 g)', description: '100 gramas de calabresa.', basePrice: 5, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-      { id: 'd3', title: 'Catupiry em meia pizza (100 g)', description: 'Requeijão cremoso da marca Catupiry.', basePrice: 9, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-      { id: 'd4', title: 'Catupiry na pizza toda (200 g)', description: '', basePrice: 18, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-      { id: 'd5', title: 'Bacon em meia pizza (100 g)', description: 'Bacon fatiado.', basePrice: 8, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-      { id: 'd6', title: 'Bacon na pizza toda (200 g)', description: 'Bacon fatiado.', basePrice: 16, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-      { id: 'd7', title: 'Kit extra de molhos', description: '5 maionese + 5 catchup.', basePrice: 2.5, fromPrice: 0, art: 'extra', tag: '', soldOut: false, groups: [] },
-    ],
-  },
 ];
 
 /* Temas de cor. Os valores de verdade estão nas variáveis CSS do topo
@@ -1826,71 +1515,16 @@ function Art({ kind, size }) {
    fotos enviadas pelo painel ficam no navegador (ids "local-…"). */
 const PASTA_FOTOS = './public/fotos/';
 const FOTO_PADRAO = PASTA_FOTOS + 'generico.webp';
-const FOTOS_DO_ARTEFATO = {
-  '3e2b8507876e47e3567ed6fb504ed274': 'logo.webp',
-  '4d57b4e3faaff3451f5237985c4c9422': 'montagem-pizza.webp',
-  'a8310cf2cf2a19781037de2724ba38b0': 'montagem-pizza.webp',
-  'e79133cd3fa846351f73ff7c27d18da2': 'combo-1.jpg',
-  '118ceb2f5be57dcc906c47c27d0a3bea': 'combo-2.webp',
-  '4fcc629871131018dd74a0bf3d6c899b': 'combo-3.webp',
-  '95b013a07aa68ee83db013e58a5b2848': 'coca-cola-350-sem-fundo.webp',
-  '756bc62e9adc3a6ddbb769014e992971': 'coca-cola-600-sem-fundo.webp',
-  '6b1dc3e263c738d18fc641f330367017': 'coca-cola-zero-600-sem-fundo.webp',
-  '4ed72484bcc52b3f11a41952608d6fa5': 'coca-cola-1-5-sem-fundo.webp',
-  '9cfcb91be74efaf4ccbcb7b1c7c477ca': 'coca-cola-zero-1-5-sem-fundo.webp',
-  '7456835a97e5c31e982eafc7f4dab278': 'guarana-antarctica-1-5-sem-fundo.webp',
-  'c52b8e9844767c3d6d0782c9e67417ea': 'guarana-coroa-1-5-sem-fundo.webp',
-  'ff030a9f95fdec1f68ba53762e79a9a1': 'coca-cola-2-sem-fundo.webp',
-  '094154d28d54c89241e4c9d7fa31e290': 'coca-cola-zero-2-sem-fundo.webp',
-  '3cf3519d08a1d68d259f0be27aeb0b02': 'guarana-antarctica-2-sem-fundo.webp',
-  'd5f29a27a77217e3af15f3f547779d88': 'guarana-coroa-uai-2-sem-fundo.webp',
-  '2bc0b84dcb963b0d3febab0cd99a79ff': 'coca-cola-2-5-sem-fundo.webp',
-  '5b3922122fd0c895909a2ba41ad02837': 'frango-catupiry-sem-fundo.webp',
-  '24c44339ebe3b1ffa0ecc887bd1941f7': 'bauru-sem-fundo.webp',
-  '92c715d695e2b8cb44a722af98445f01': 'baiana-sem-fundo.webp',
-  'b08fb4c859fe8d36d1b2775a65d4946b': 'portuguesa-1-sem-fundo.webp',
-  '0c057883c620d6d0de40d2b71cdebe77': 'baiacatu-sem-fundo.webp',
-  '2f32abf76aeb6621f08f5ec58862febe': 'francheddar-sem-fundo.webp',
-  'c4240cb674ea4fac5cb58968fbb7a8f6': 'calabresa-sem-fundo.webp',
-  '4e778610812dfbbb066bb57fe26aa655': 'alho-sem-fundo.webp',
-  '5f7134015d49af5d8f4fcece3bc52dac': 'marguerita-sem-fundo.webp',
-  '8b9894deab42c823dad1a5f9999aebb9': 'milho-1-sem-fundo.webp',
-  'c61bbc1a83430b7c6d6d6603aa8d1528': 'milho-2-sem-fundo.webp',
-  'bcd1a09ee87b3868ce681909ec9a59f6': 'mussarela-sem-fundo.webp',
-  '0a3d98e21bae449a9bf639573a565b08': 'napolitano-sem-fundo.webp',
-  'bb77967b17b38c2165afc201554d2701': 'branca-de-neve-sem-fundo.webp',
-  'a9a5dbd5670f123a09f3484e3f9cb3ed': 'bacon-sem-fundo.webp',
-  'f3304d4bba5185f07dffe2280ce0abb9': 'frango-mussarela-sem-fundo.webp',
-  '8150b3100f2a08ee82c7500512237118': 'atum-sem-fundo.webp',
-  '7835322e113a4a4932e9f8857cce880a': 'americana-sem-fundo.webp',
-  'cf34d47017d4ce40ff2338b0e58cf4a7': 'caipira-sem-fundo.webp',
-  '90cff60207730e562005a27a15dccb26': 'carijo-sem-fundo.webp',
-  'a597f6e6490fe14b21577d5af04197fd': 'cinco-queijos-sem-fundo.webp',
-  '6582aece6e003d1628994254b7a231c9': 'caletos-sem-fundo.webp',
-  '6abd607ff9667dd07b416a88fa94ec15': 'palmito-sem-fundo.webp',
-  '8dd421ece5c7ca018d73dc97c68f8432': 'portuguesa-2-sem-fundo.webp',
-  '586cf85e91a99f423c08299e2ec83d87': 'quatro-queijos-sem-fundo.webp',
-  '8347d5c42def6e701a7922c19d03b1bc': 'suprema-sem-fundo.webp',
-  'b8994792a9b5b58d6a8382e29f4416a4': 'toscana-sem-fundo.webp',
-  '88d5e8465c6ddba18c1d7a8e87b339d3': 'vegetariana-sem-fundo.webp',
-  'd7d4f574077b99cd497fdff324b29883': 'maysa-sem-fundo.webp',
-  '0e91effa6aee4745efe7651472909b05': 'frango-cream-cheese-sem-fundo.webp',
-  '87d42d9049873ee94eab83c0e0dbb031': 'a-moda-chefe-paulista-sem-fundo.webp',
-  '2e50f23c4fd8f2f6d0e914e92c7c6f04': 'fotos antigas/a-moda-do-fregues.webp',
-  '7b3db07996e69cdd861578572552ed27': 'mista-sem-fundo.webp',
-  '640c3383bc24b77f38f0c244c23fa047': 'peperoni-sem-fundo.webp',
-  'ab6d8f9f26840fcb947b3a7ac452d25c': 'a-moda-da-patroa-sem-fundo.webp',
-  'f39309f524223ce41f69c425a84452ac': 'romeu-e-julieta-sem-fundo.webp',
-  'f275e93cd9cf8eb6239f576102e0dac4': 'brigadeiro-sem-fundo.webp',
-};
 /* Arquivo "…-sem-fundo" é pizza/garrafa recortada: aparece inteira (contain), nunca cortada. */
 const ehSemFundo = (x) => !!(x && (x.semFundo || /sem-fundo/i.test(String(x.imageId || ''))));
+/* O adaptador já entrega o caminho em public/fotos (imagem_id_nova > imagem_id);
+   sem foto, ou com id desconhecido, entra a ilustração de reserva. */
 const fotoUrl = (id) => {
   const s = String(id || '');
   if (!s) return FOTO_PADRAO;
   if (/^(\.{0,2}\/|https?:|data:|blob:)/.test(s) || s.indexOf('public/') === 0) return s;
   if (s.indexOf('local-') === 0) return (window.__fotoLocal && window.__fotoLocal(s)) || FOTO_PADRAO;
-  return FOTOS_DO_ARTEFATO[s] ? PASTA_FOTOS + FOTOS_DO_ARTEFATO[s] : FOTO_PADRAO;
+  return FOTO_PADRAO;
 };
 
 /* Foto sem fundo (PNG/WebP transparente) aparece inteira, sem corte.
@@ -8266,25 +7900,8 @@ function App() {
   const [db, setDb] = useState(null);
   const [canEdit, setCanEdit] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-  /* Referência local: no artefato ao vivo o acesso ao admin é liberado por
-     canEdit (banco). Num arquivo de referência aberto direto (file://, sem o
-     runtime do Claude, ou com #admin na URL) canEdit nunca fica true, então
-     liberamos o MESMO botão de administração do cabeçalho via refAdmin — só
-     para visualização, sem alterar dados nem exigir login. */
-  const ehRefLocal = () => {
-    if (typeof window === 'undefined') return false;
-    const semRuntime = !(window.claude && window.claude.use);
-    const arquivo = typeof location !== 'undefined' && location.protocol === 'file:';
-    const porHash = typeof location !== 'undefined' && location.hash === '#admin';
-    return semRuntime || arquivo || porHash;
-  };
-  const [refAdmin, setRefAdmin] = useState(ehRefLocal);
-  useEffect(() => {
-    const aplicar = () => { if (location.hash === '#admin') { setRefAdmin(true); setAdminOpen(true); } };
-    window.addEventListener('hashchange', aplicar);
-    if (typeof location !== 'undefined' && location.hash === '#admin') setAdminOpen(true);
-    return () => window.removeEventListener('hashchange', aplicar);
-  }, []);
+  /* Homologação: sem sessão de admin. Painel e botão nunca aparecem. */
+  const refAdmin = false;
   const fecharAdmin = () => {
     setAdminOpen(false); setTemaPrevia(null);
     if (typeof location !== 'undefined' && location.hash === '#admin') {
@@ -8293,6 +7910,7 @@ function App() {
   };
   const [saving, setSaving] = useState('');
   const [aviso, setAviso] = useState('');
+  const [erroCarga, setErroCarga] = useState('');
   const [precisaSeed, setPrecisaSeed] = useState(false);
   /* Tema salvo para todos (config/tema) e a prévia que o admin está olhando. */
   const [tema, setTema] = useState(() => {
@@ -8311,7 +7929,9 @@ function App() {
   const [perfilOpen, setPerfilOpen] = useState(false);
   const [abaRolagem, setAbaRolagem] = useState('inicio');
 
-  /* Conexão com o banco compartilhado */
+  /* Conexão com o banco compartilhado: o adaptador lê o Supabase (5 GETs,
+     contrato §8). Qualquer falha vira o estado de erro; não há fallback
+     para cardápio, bairros, cupons ou loja de exemplo. */
   useEffect(() => {
     let vivo = true;
     const unsubs = [];
@@ -8319,12 +7939,8 @@ function App() {
     (async () => {
       const claudeApi = window.claude;
       const store = claudeApi && claudeApi.use ? await claudeApi.use('db') : null;
-
-      if (!store || !vivo) {
-        setMenu(normalizarMenu(MENU_PADRAO)); setCfg(LOJA_PADRAO);
-        setBairros(bairrosComTaxasDosPolos(BAIRROS_PADRAO)); setCupons(CUPONS_PADRAO);
-        return;
-      }
+      if (!vivo) return;
+      if (!store) { setErroCarga('Não consegui ler o cardápio agora.'); return; }
       setDb(store);
 
       try {
@@ -8334,13 +7950,12 @@ function App() {
 
       const erro = (e) => {
         if (!vivo) return;
-        setAviso(e && e.code === 'revoked'
+        setErroCarga(e && e.code === 'revoked'
           ? 'O acesso a este cardápio mudou. Recarregue a página.'
           : 'Não consegui ler o cardápio agora.');
       };
 
-      /* O adaptador remoto ordena por posicao.asc (contrato §8); o shim local
-         ainda usa `order`, então normalizarMenu garante a ordem por posicao. */
+      /* O adaptador remoto entrega o cardápio já ordenado por posicao.asc. */
       unsubs.push(store.collection('menu').orderBy('order').onSnapshot((snap) => {
         if (!vivo) return;
         const cats = normalizarMenu(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -8349,19 +7964,20 @@ function App() {
       }, erro));
 
       unsubs.push(store.doc('config/loja').onSnapshot((d) => {
-        if (vivo) setCfg(d.exists ? { ...LOJA_PADRAO, ...d.data() } : LOJA_PADRAO);
+        if (vivo && d.exists) setCfg(d.data());
       }, erro));
 
       unsubs.push(store.doc('config/entrega').onSnapshot((d) => {
-        if (vivo) setBairros(bairrosComTaxasDosPolos(d.exists && d.data().bairros ? d.data().bairros : BAIRROS_PADRAO));
+        if (vivo && d.exists) setBairros(bairrosComTaxasDosPolos(d.data().bairros || []));
       }, erro));
 
+      /* Tema é preferência local: só aplica se existir documento salvo. */
       unsubs.push(store.doc('config/tema').onSnapshot((d) => {
-        if (vivo) setTema(temaValido(d.exists && d.data().id));
+        if (vivo && d.exists && d.data() && d.data().id) setTema(temaValido(d.data().id));
       }, erro));
 
       unsubs.push(store.doc('config/cupons').onSnapshot((d) => {
-        if (vivo) setCupons(d.exists && d.data().lista ? d.data().lista : CUPONS_PADRAO);
+        if (vivo && d.exists) setCupons(d.data().lista || []);
       }, erro));
     })();
 
@@ -8429,20 +8045,6 @@ function App() {
       try { await db.doc('config/tema').set({ id: t }); setTema(t); setTemaPrevia(null); setSaving(''); }
       catch (e) { falhou(e); }
     },
-    carregarPadrao: async () => {
-      if (!db) return;
-      setSaving('seed'); setAviso('');
-      try {
-        for (const cat of MENU_PADRAO) {
-          const { id, ...corpo } = cat;
-          await db.collection('menu').doc(id).set(corpo);
-        }
-        await db.doc('config/loja').set(LOJA_PADRAO);
-        await db.doc('config/entrega').set({ bairros: bairrosComTaxasDosPolos(BAIRROS_PADRAO) });
-        await db.doc('config/cupons').set({ lista: CUPONS_PADRAO });
-        setSaving('');
-      } catch (e) { falhou(e); }
-    },
   }), [db]);
 
   const add = useCallback((line) => {
@@ -8498,7 +8100,7 @@ function App() {
         <div className="text-center">
           <Marca size={240} className="marca-pulso" />
           <p className="mt-4 font-display text-lg uppercase tracking-wide text-ink">Acendendo o forno</p>
-          <p className="mt-1 text-sm text-muted">Carregando o cardápio…</p>
+          <p className="mt-1 text-sm text-muted" role={erroCarga ? 'alert' : undefined}>{erroCarga || 'Carregando o cardápio…'}</p>
         </div>
       </div>
     );
@@ -8519,28 +8121,13 @@ function App() {
         <div className="max-w-sm text-center">
           <div className="mx-auto opacity-70"><Pizza variant="pizza-classic" size={130} /></div>
           <h1 className="mt-5 font-display text-2xl uppercase tracking-wide text-ink">Cardápio vazio</h1>
-          {canEdit ? (
-            <>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
-                Este cardápio ainda não tem nada salvo. Carregue o cardápio inicial
-                e edite a partir dele.
-              </p>
-              <button type="button" onClick={actions.carregarPadrao}
-                      className="mt-5 rounded-pill bg-accent px-6 py-3 font-display text-sm uppercase tracking-[.1em] text-bg">
-                {saving === 'seed' ? 'Carregando…' : 'Carregar cardápio inicial'}
-              </button>
-            </>
-          ) : (
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              A loja ainda não publicou o cardápio. Volte daqui a pouco.
-            </p>
-          )}
-          {aviso && <p className="mt-4 text-sm text-closed">{aviso}</p>}
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            A loja ainda não publicou o cardápio. Volte daqui a pouco.
+          </p>
         </div>
       </div>
     );
   }
-
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-full pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
