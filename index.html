@@ -1428,26 +1428,44 @@ const ARTES = ['pizza-classic', 'pizza-supreme', 'pizza-premium', 'combo', 'bott
 
 /* ═══ REGRAS DE NEGÓCIO ═══════════════════════════════════════════ */
 
-const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+/* Arredonda só aqui, na exibição (contrato §6.1). O cálculo guarda o valor cheio. */
+const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl = (n) => brlFmt.format(Number(n) || 0);
 const uid = (p) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+/* Contrato §5.4: preco_a_partir só decide o que o card mostra; nunca entra no cálculo. */
+function precoCard(produto) {
+  const p = produto || {};
+  const aPartir = Number(p.fromPrice) > 0;
+  return {
+    price: aPartir ? Number(p.fromPrice) : (Number(p.basePrice) || 0),
+    aPartirDe: aPartir,
+  };
+}
+
+/* Contrato §5.1: sum, max ou avg. Qualquer outro valor é erro de dados, nunca vira soma. */
 function groupPrice(prices, model) {
+  if (model !== 'sum' && model !== 'max' && model !== 'avg')
+    throw new Error(`modelo_preco desconhecido: ${model}`);
   if (!prices.length) return 0;
   if (model === 'max') return Math.max(...prices);
   if (model === 'avg') return prices.reduce((a, b) => a + b, 0) / prices.length;
   return prices.reduce((a, b) => a + b, 0);
 }
 
+/* Contrato §5.2: preço_base sempre entra + a soma dos grupos; preço_a_partir nunca entra. */
 function linePrice(product, sel) {
+  const escolhas = sel || {};
   return (product.groups || []).reduce((sum, g) => {
-    const prices = (sel[g.id] || []).map((id) => {
-      const o = g.options.find((x) => x.id === id);
-      return o ? Number(o.price) || 0 : 0;
-    });
+    const prices = (escolhas[g.id] || [])
+      .map((id) => (g.options || []).find((x) => x.id === id))
+      .filter((o) => o && !o.soldOut)
+      .map((o) => Number(o.price) || 0);
     return sum + groupPrice(prices, g.priceModel);
   }, Number(product.basePrice) || 0);
 }
 
+/* Contrato §5.3: mínimo ≤ escolhidas ≤ máximo. */
 function groupError(g, chosen) {
   if (chosen.length < g.min) return g.min === g.max ? `Escolha ${g.min}` : `Escolha ao menos ${g.min}`;
   if (chosen.length > g.max) return `No máximo ${g.max}`;
@@ -1456,16 +1474,128 @@ function groupError(g, chosen) {
 
 const isValid = (p, sel) => (p.groups || []).every((g) => !groupError(g, sel[g.id] || []));
 
-function horaLoja(fuso) {
+/* Contrato §5.3: esgotado não entra; máximo 1 troca a escolhida; grupo cheio ignora a sobra. */
+function alternarSelecao(grupo, atuais, id) {
+  const cur = atuais || [];
+  const opcao = (grupo.options || []).find((o) => o.id === id);
+  if (!opcao || opcao.soldOut) return cur;
+  if (cur.includes(id)) return cur.filter((x) => x !== id);
+  if (grupo.max === 1) return [id];
+  if (cur.length >= grupo.max) return cur;
+  return [...cur, id];
+}
+
+function selecaoInicial(product, inicial) {
+  const base = {};
+  if (!inicial) return base;
+  (product.groups || []).forEach((g) => {
+    const ids = Array.isArray(inicial[g.id]) ? inicial[g.id] : [];
+    const validos = [];
+    ids.forEach((id) => {
+      const o = (g.options || []).find((x) => x.id === id);
+      if (!o || o.soldOut) return;
+      if (g.max === 1) { validos.splice(0, validos.length, id); return; }
+      if (validos.length < g.max && !validos.includes(id)) validos.push(id);
+    });
+    if (validos.length) base[g.id] = validos;
+  });
+  return base;
+}
+
+const rotuloFracao = (grupo, opcao, n) =>
+  (grupo && grupo.fractional && n > 1 ? `1/${n} ${opcao.title}` : null);
+
+/* Chave composta (grupo_id, id): o id da opção se repete entre grupos. */
+const chaveOpcao = (grupoId, opcaoId) => `${grupoId}:${opcaoId}`;
+
+/* Contrato §6: totais sem arredondamento no meio; falta usa o subtotal antes do desconto. */
+function calcularTotais({ lines = [], modo = 'delivery', regiao = null, cupom = null, cfg = {} } = {}) {
+  const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
+  const freteBase = modo === 'delivery' ? (regiao ? Number(regiao.taxa) || 0 : 0) : 0;
+  let descontoProdutos = 0;
+  let freteFinal = freteBase;
+  if (cupom) {
+    if (cupom.tipo === 'percentual') descontoProdutos = subtotal * (Number(cupom.valor) || 0) / 100;
+    else if (cupom.tipo === 'valor') descontoProdutos = Math.min(Number(cupom.valor) || 0, subtotal);
+    else if (cupom.tipo === 'frete') freteFinal = 0;
+  }
+  const servico = lines.length ? Number(cfg.taxaServico) || 0 : 0;
+  const total = Math.max(0, subtotal - descontoProdutos) + freteFinal + servico;
+  const falta = Math.max(0, (Number(cfg.pedidoMinimo) || 0) - subtotal);
+  return { subtotal, descontoProdutos, freteFinal, servico, total, falta };
+}
+
+const CUPOM_NAO_ENCONTRADO = 'Cupom não encontrado ou expirado.';
+const CUPOM_SO_ENTREGA = 'Este cupom só vale para entrega.';
+const CUPOM_JA_USADO = 'Este cupom já foi usado.';
+
+/* Contrato §6: trim + maiúsculas, só cupom ativo, um por pedido. */
+function validarCupom(cupons, entrada, modo, cuponsUsados) {
+  const code = String(entrada == null ? '' : entrada).trim().toUpperCase();
+  if (!code) return { cupom: null, erro: '', vazio: true };
+  const c = (cupons || []).find((x) => String(x.codigo || '').trim().toUpperCase() === code && estaAtivo(x));
+  if (!c) return { cupom: null, erro: CUPOM_NAO_ENCONTRADO };
+  if (c.usoUnico !== false && cuponsUsados && cuponsUsados.has(code)) return { cupom: null, erro: CUPOM_JA_USADO };
+  if (c.tipo === 'frete' && modo !== 'delivery') return { cupom: null, erro: CUPOM_SO_ENTREGA, manterCupom: true };
+  return { cupom: c, erro: '' };
+}
+
+/* Contrato §8: listas públicas só com ativo=eq.true. */
+const estaAtivo = (x) => Boolean(x) && x.ativo === true;
+
+/* Contrato §1 e §8: toda lista ordena por posicao; ordem original desempata (estável). */
+const posicaoNumerica = (x) => (x === null || x === undefined || x === '' ? NaN : Number(x));
+function ordenarPorPosicao(lista) {
+  return (Array.isArray(lista) ? lista : [])
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => {
+      const pa = posicaoNumerica(a.item && a.item.posicao);
+      const pb = posicaoNumerica(b.item && b.item.posicao);
+      const va = Number.isFinite(pa) ? pa : Number.MAX_SAFE_INTEGER;
+      const vb = Number.isFinite(pb) ? pb : Number.MAX_SAFE_INTEGER;
+      return va - vb || a.i - b.i;
+    })
+    .map((x) => x.item);
+}
+
+/* Categorias no modelo interno usam `order` (adaptador mapeia posicao → order). */
+function posicaoDaCategoria(cat) {
+  const p = posicaoNumerica(cat && cat.posicao);
+  if (Number.isFinite(p)) return p;
+  const o = posicaoNumerica(cat && cat.order);
+  return Number.isFinite(o) ? o : Number.MAX_SAFE_INTEGER;
+}
+function ordenarCategorias(lista) {
+  return (Array.isArray(lista) ? lista : [])
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => posicaoDaCategoria(a.item) - posicaoDaCategoria(b.item) || a.i - b.i)
+    .map((x) => x.item);
+}
+function normalizarMenu(categorias) {
+  return ordenarCategorias(categorias).map((cat) => ({
+    ...cat,
+    products: ordenarPorPosicao(cat.products).map((p) => ({
+      ...p,
+      groups: ordenarPorPosicao(p.groups).map((g) => ({
+        ...g,
+        options: ordenarPorPosicao(g.options),
+      })),
+    })),
+  }));
+}
+
+/* Contrato §7: dia e minuto sempre no fuso da loja, nunca no do aparelho. */
+function horaLoja(fuso, agora = new Date()) {
   const f = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: fuso || 'America/Sao_Paulo', hour12: false,
+    timeZone: fuso || 'America/Sao_Paulo', hourCycle: 'h23',
     weekday: 'short', hour: '2-digit', minute: '2-digit',
   });
-  const p = Object.fromEntries(f.formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(f.formatToParts(agora).map((x) => [x.type, x.value]));
   const dias = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, 'sáb': 6, sab: 6 };
   const key = (p.weekday || '').toLowerCase().replace('.', '').slice(0, 3);
   const dia = dias[key];
-  return { dia: dia === undefined ? new Date().getDay() : dia, min: +p.hour * 60 + +p.minute };
+  if (dia === undefined) throw new Error(`fuso inválido: ${fuso}`);
+  return { dia, min: Number(p.hour) * 60 + Number(p.minute) };
 }
 
 const toMin = (hhmm) => {
@@ -1479,12 +1609,13 @@ const hhmm = (s) => String(s).replace(/:00$/, 'h').replace(':', 'h');
 
 /* Uma faixa cujo fim é menor que o início vira a noite: 18:00–01:00 segue
    aberta depois da meia-noite, e por isso o dia anterior também é checado. */
-function statusLoja(cfg) {
+function statusLoja(cfg, agora = new Date()) {
   const semana = (cfg && cfg.semana) || {};
-  const { dia, min } = horaLoja(cfg && cfg.fuso);
+  const { dia, min } = horaLoja(cfg && cfg.fuso, agora);
   const faixasDe = (d) => semana[d] || semana[String(d)] || [];
   const hoje = faixasDe(dia);
 
+  /* Faixa de ontem que passa da meia-noite (fim ≤ inicio): aberta até o fim. */
   for (const f of faixasDe((dia + 6) % 7)) {
     const ini = toMin(f[0]), fim = toMin(f[1]);
     if (fim <= ini && min <= fim) return { aberta: true, texto: `Aberta até ${hhmm(f[1])}` };
@@ -1495,11 +1626,14 @@ function statusLoja(cfg) {
     if (dentro) return { aberta: true, texto: `Aberta até ${hhmm(f[1])}` };
   }
 
-  const prox = hoje.find((f) => min < toMin(f[0]));
-  if (prox) return { aberta: false, texto: `Abre hoje às ${hhmm(prox[0])}` };
+  const aberturas = hoje
+    .map((f) => ({ f, ini: toMin(f[0]) }))
+    .filter((x) => min < x.ini)
+    .sort((a, b) => a.ini - b.ini);
+  if (aberturas.length) return { aberta: false, texto: `Abre hoje às ${hhmm(aberturas[0].f[0])}` };
   for (let i = 1; i <= 7; i++) {
     const d = (dia + i) % 7;
-    const faixas = faixasDe(d);
+    const faixas = faixasDe(d).slice().sort((a, b) => toMin(a[0]) - toMin(b[0]));
     if (faixas.length)
       return { aberta: false, texto: `Abre ${i === 1 ? 'amanhã' : NOMES_DIA[d]} às ${hhmm(faixas[0][0])}` };
   }
@@ -2292,24 +2426,28 @@ function entradasDaCategoria(cat) {
     const p = produtos[0];
     const g = (p.groups || []).find((x) => x.fractional && x.options && x.options.length > 1);
     if (g) {
+      const preco = precoCard(p);
       return g.options.map((o) => ({
         id: p.id + ':' + o.id, product: p, inicial: { [g.id]: [o.id] },
         title: o.title, description: o.description,
         imageId: o.imageId, semFundo: ehSemFundo(o), art: p.art,
-        price: Number(p.fromPrice) || Number(p.basePrice) || 0,
-        aPartirDe: true, soldOut: !!o.soldOut || !!p.soldOut,
+        price: preco.price,
+        aPartirDe: preco.aPartirDe, soldOut: !!o.soldOut || !!p.soldOut,
         tag: '',
       }));
     }
   }
-  return produtos.map((p) => ({
-    id: p.id, product: p, inicial: null,
-    title: p.title, description: p.description,
-    imageId: p.imageId, semFundo: ehSemFundo(p), art: p.art,
-    price: Number(p.fromPrice) || Number(p.basePrice) || 0,
-    aPartirDe: Number(p.fromPrice) > 0, soldOut: !!p.soldOut,
-    tag: p.tag || '',
-  }));
+  return produtos.map((p) => {
+    const preco = precoCard(p);
+    return {
+      id: p.id, product: p, inicial: null,
+      title: p.title, description: p.description,
+      imageId: p.imageId, semFundo: ehSemFundo(p), art: p.art,
+      price: preco.price,
+      aPartirDe: preco.aPartirDe, soldOut: !!p.soldOut,
+      tag: p.tag || '',
+    };
+  });
 }
 
 /* Paleta do card: pelo id da categoria e, se for uma categoria nova, pelo nome
@@ -3005,7 +3143,7 @@ function CarrosselSabores({ grupo: g, escolhidos, unico, art, onEscolher }) {
           const nome = String(o.title).replace(/^\s*\d+\s*[·.\-–]\s*/, '');
           const numero = (String(o.title).match(/^\s*(\d+)/) || [])[1];
           return (
-            <motion.label key={o.id} data-sabor={o.id}
+            <motion.label key={chaveOpcao(g.id, o.id)} data-sabor={o.id}
                           animate={{ y: on ? -4 : 0 }}
                           whileHover={dis ? undefined : { y: on ? -4 : -2 }}
                           whileTap={dis ? undefined : { scale: 0.96 }}
@@ -3106,11 +3244,7 @@ function Marcador({ on, redondo }) {
 }
 
 function ProductModal({ product, inicial, onClose, onAdd }) {
-  const [sel, setSel] = useState(() => {
-    const base = {};
-    if (inicial) Object.keys(inicial).forEach((k) => { base[k] = [...inicial[k]]; });
-    return base;
-  });
+  const [sel, setSel] = useState(() => selecaoInicial(product, inicial));
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
   /* Bebida (garrafa/lata): modal enxuto, sem observação, com o total em destaque. */
@@ -3236,13 +3370,7 @@ function ProductModal({ product, inicial, onClose, onAdd }) {
   }, [onClose]);
 
   const toggle = (g, id) =>
-    setSel((prev) => {
-      const cur = prev[g.id] || [];
-      if (cur.includes(id)) return { ...prev, [g.id]: cur.filter((x) => x !== id) };
-      if (g.max === 1) return { ...prev, [g.id]: [id] };
-      if (cur.length >= g.max) return prev;
-      return { ...prev, [g.id]: [...cur, id] };
-    });
+    setSel((prev) => ({ ...prev, [g.id]: alternarSelecao(g, prev[g.id] || [], id) }));
 
   const unit = linePrice(product, sel);
   const ok = isValid(product, sel);
@@ -3250,6 +3378,7 @@ function ProductModal({ product, inicial, onClose, onAdd }) {
 
   const confirm = () => {
     setTouched(true);
+    if (product.soldOut) return;
     if (!ok) {
       const bad = groups.find((g) => groupError(g, sel[g.id] || []));
       const el = bad && document.getElementById(`grp-${bad.id}`);
@@ -3263,12 +3392,12 @@ function ProductModal({ product, inicial, onClose, onAdd }) {
       choices: groups.flatMap((g) => {
         const escolhidas = (sel[g.id] || [])
           .map((id) => g.options.find((x) => x.id === id))
-          .filter(Boolean);
+          .filter((o) => o && !o.soldOut);
         const n = escolhidas.length;
         return escolhidas.map((o) => ({
           groupId: g.id, groupTitle: g.title, optionId: o.id,
           title: o.title, price: o.price,
-          fraction: g.fractional && n > 1 ? `1/${n} ${o.title}` : null,
+          fraction: rotuloFracao(g, o, n),
         }));
       }),
     });
@@ -3455,7 +3584,7 @@ function ProductModal({ product, inicial, onClose, onAdd }) {
                       const dis = o.soldOut || (!on && !unico && chosen.length >= g.max);
                       const [nome, detalhe] = String(o.title).split(/\s+[—–-]\s+/);
                       return (
-                        <label key={o.id}
+                        <label key={chaveOpcao(g.id, o.id)}
                                className={`relative flex min-h-[112px] flex-col items-center justify-center gap-1 rounded-[16px] border-2 px-1.5 py-3 text-center transition-[border-color,background-color,transform] duration-200 ${
                                  on ? 'border-accent bg-accent/10' : 'border-[rgb(var(--c-field))] bg-surface'} ${
                                  dis ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:border-muted/60 active:scale-[.97]'}`}>
@@ -3489,7 +3618,7 @@ function ProductModal({ product, inicial, onClose, onAdd }) {
                       const on = chosen.includes(o.id);
                       const dis = o.soldOut || (!on && chosen.length >= g.max && !unico);
                       return (
-                        <li key={o.id}>
+                        <li key={chaveOpcao(g.id, o.id)}>
                           <label className={`flex items-center gap-3 px-3.5 py-3 transition-colors ${
                             dis ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:bg-surface2/60'}`}>
                             <input type={unico ? 'radio' : 'checkbox'} name={`grp-input-${g.id}`}
@@ -4867,7 +4996,6 @@ function CartDrawer({ open, lines, onClose, onRemove, onRestore, onQty, onAddRap
     }, 120);
   };
 
-  const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
   const regiao = bairros.find((b) => b.id === bairro);
 
   /* Com 8 dígitos, consulta o CEP; o último que chegou é o que vale. */
@@ -4913,28 +5041,30 @@ function CartDrawer({ open, lines, onClose, onRemove, onRestore, onQty, onAddRap
     });
     return [...mapa.entries()];
   }, [bairros]);
-  const freteBase = modo === 'delivery' ? (regiao ? Number(regiao.taxa) || 0 : 0) : 0;
 
-  let descontoProdutos = 0;
-  let freteFinal = freteBase;
-  if (cupom) {
-    if (cupom.tipo === 'percentual') descontoProdutos = subtotal * (Number(cupom.valor) / 100);
-    if (cupom.tipo === 'valor') descontoProdutos = Math.min(Number(cupom.valor), subtotal);
-    if (cupom.tipo === 'frete') freteFinal = 0;
-  }
-  const servico = lines.length ? Number(cfg.taxaServico) || 0 : 0;
-  const total = Math.max(0, subtotal - descontoProdutos) + freteFinal + servico;
-  const falta = Math.max(0, Number(cfg.pedidoMinimo) - subtotal);
+  const {
+    subtotal, descontoProdutos, freteFinal, servico, total, falta,
+  } = calcularTotais({ lines, modo, regiao, cupom, cfg });
   const progressoMinimo = Number(cfg.pedidoMinimo) > 0 ? Math.min(1, subtotal / Number(cfg.pedidoMinimo)) : 1;
 
   const aplicarCupom = () => {
-    const code = cupomInput.trim().toUpperCase();
-    if (!code) return;
-    const c = cupons.find((x) => String(x.codigo || '').toUpperCase() === code && x.ativo !== false);
-    if (!c) { setCupom(null); setCupomErro('Cupom não encontrado ou expirado.'); return; }
-    if (c.usoUnico !== false && cuponsUsados.has(code)) { setCupom(null); setCupomErro('Este cupom já foi usado.'); return; }
-    if (c.tipo === 'frete' && modo !== 'delivery') { setCupomErro('Este cupom só vale para entrega.'); return; }
-    setCupom(c); setCupomErro('');
+    const r = validarCupom(cupons, cupomInput, modo, cuponsUsados);
+    if (r.vazio) return;
+    if (r.erro) {
+      if (!r.manterCupom) setCupom(null);
+      setCupomErro(r.erro);
+      return;
+    }
+    setCupom(r.cupom);
+    setCupomErro('');
+  };
+
+  /* Cupom de frete deixa de valer ao trocar para retirada (contrato §6). */
+  const alterarModo = (id) => {
+    setModo(id);
+    if (id !== 'delivery') {
+      if (cupom && cupom.tipo === 'frete') { setCupom(null); setCupomErro(CUPOM_SO_ENTREGA); }
+    } else if (cupomErro === CUPOM_SO_ENTREGA) setCupomErro('');
   };
 
   /* Erros de cada campo do passo de entrega. */
@@ -5225,7 +5355,7 @@ function CartDrawer({ open, lines, onClose, onRemove, onRestore, onQty, onAddRap
                                        className="absolute inset-0 rounded-[var(--r-card)] bg-accent/10" />
                         )}
                         <input type="radio" name="modo" id={`modo-${id}`} value={id}
-                               checked={modo === id} onChange={() => setModo(id)} className="sr-only" />
+                               checked={modo === id} onChange={() => alterarModo(id)} className="sr-only" />
                         <span className="relative flex items-center justify-between">
                           <span className={`grid h-10 w-10 place-items-center rounded-[12px] ${modo === id ? 'bg-accent text-bg' : 'bg-surface2 text-accent'}`}>
                             <Icone nome={ic} />
@@ -5794,7 +5924,7 @@ function GroupEditor({ group, onChange, onRemove }) {
             <p className="font-cond text-[11px] uppercase tracking-[.16em] text-muted">Opções</p>
             <ul className="mt-2 space-y-2">
               {group.options.map((o, i) => (
-                <li key={o.id} className="rounded-[var(--r-sm)] border border-line bg-surface p-3">
+                <li key={chaveOpcao(group.id, o.id)} className="rounded-[var(--r-sm)] border border-line bg-surface p-3">
                   <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
                     <Txt value={o.title} onChange={(v) => setOpt(i, { title: v })} placeholder="Nome da opção" />
                     <div className="w-32"><Num value={o.price} onChange={(v) => setOpt(i, { price: v })} /></div>
@@ -6730,7 +6860,7 @@ function ComoFunciona({ cfg }) {
 
 function PromoBanner({ cupons, cfg }) {
   const [copiado, setCopiado] = useState(false);
-  const c = cupons.find((x) => x.ativo !== false);
+  const c = cupons.find(estaAtivo);
   if (!c) return null;
 
   const copiar = async () => {
@@ -8191,7 +8321,7 @@ function App() {
       const store = claudeApi && claudeApi.use ? await claudeApi.use('db') : null;
 
       if (!store || !vivo) {
-        setMenu(MENU_PADRAO); setCfg(LOJA_PADRAO);
+        setMenu(normalizarMenu(MENU_PADRAO)); setCfg(LOJA_PADRAO);
         setBairros(bairrosComTaxasDosPolos(BAIRROS_PADRAO)); setCupons(CUPONS_PADRAO);
         return;
       }
@@ -8209,9 +8339,11 @@ function App() {
           : 'Não consegui ler o cardápio agora.');
       };
 
+      /* O adaptador remoto ordena por posicao.asc (contrato §8); o shim local
+         ainda usa `order`, então normalizarMenu garante a ordem por posicao. */
       unsubs.push(store.collection('menu').orderBy('order').onSnapshot((snap) => {
         if (!vivo) return;
-        const cats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const cats = normalizarMenu(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         setMenu(cats);
         setPrecisaSeed(cats.length === 0);
       }, erro));
@@ -8372,11 +8504,11 @@ function App() {
     );
   }
 
-  const bairrosAtivos = bairros.filter((b) => b.ativo !== false);
+  const bairrosAtivos = ordenarPorPosicao(bairros.filter(estaAtivo));
   const bebidas = menu.flatMap((c) => (c.products || []).filter((p) =>
     !p.soldOut && !(p.groups || []).length && Number(p.basePrice) > 0 &&
     (p.art === 'bottle' || p.art === 'can' || /refrigerante|bebida|suco/i.test(c.title || ''))));
-  const cuponsAtivos = cupons.filter((c) => c.ativo !== false);
+  const cuponsAtivos = ordenarPorPosicao(cupons.filter(estaAtivo));
   const status = statusLoja(cfg);
   void tick; /* o relógio de minuto em minuto só força o recálculo acima */
   const count = lines.reduce((s, l) => s + l.qty, 0);
