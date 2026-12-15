@@ -1,55 +1,47 @@
-// Testes locais da rota POST /api/feedback (sem rede real).
+// Testes locais do endpoint de feedback via adapter do Netlify
+// (netlify/functions/feedback.js), sem rede real.
 // Uso: node --test tests/feedback.test.js
-// O fetch global e substituido por um dublê que apenas registra a chamada;
+// O fetch global e substituido por um duble que apenas registra a chamada;
 // nenhuma mensagem e enviada ao Telegram de verdade.
+// Contrato (inalterado): POST -> 200 {ok:true}; 400 entrada invalida;
+// 405 metodo; 429 limite por IP; 502 falha do Telegram; 503 sem chat ID.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
 
-const handler = require('../api/feedback.js');
+const { handler, __resetRateLimit } = require('../netlify/functions/feedback.js');
 
-let server;
-let base;
 let fetchCalls = [];
 let fetchBehavior = async () => ({ ok: true, json: async () => ({ ok: true }) });
 
 const realFetch = global.fetch;
+global.fetch = async (url, opts) => {
+  fetchCalls.push({ url: String(url), opts });
+  return fetchBehavior(url, opts);
+};
 
-async function post(body, { ip = '192.0.2.1', method = 'POST', raw = false } = {}) {
-  const res = await realFetch(`${base}/api/feedback`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-forwarded-for': ip,
-    },
-    body: method === 'GET' ? undefined : raw ? body : JSON.stringify(body),
-  });
-  return { status: res.status, json: await res.json().catch(() => null) };
-}
-
-test.before(async () => {
-  server = http.createServer(handler);
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-  global.fetch = async (url, opts) => {
-    fetchCalls.push({ url: String(url), opts });
-    return fetchBehavior(url, opts);
-  };
-});
-
-test.after(async () => {
+test.after(() => {
   global.fetch = realFetch;
-  server.close();
 });
 
 test.beforeEach(() => {
   fetchCalls = [];
   fetchBehavior = async () => ({ ok: true, json: async () => ({ ok: true }) });
-  handler.__resetRateLimit();
+  __resetRateLimit();
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.TELEGRAM_CHAT_ID;
 });
+
+async function post(body, { ip = '192.0.2.1', method = 'POST', raw = false } = {}) {
+  const event = {
+    httpMethod: method,
+    headers: { 'x-forwarded-for': ip },
+    body: method === 'GET' ? null : raw ? body : JSON.stringify(body),
+    isBase64Encoded: false,
+  };
+  const res = await handler(event);
+  return { status: res.statusCode, json: JSON.parse(res.body) };
+}
 
 test('GET retorna 405', async () => {
   const r = await post(null, { method: 'GET' });
